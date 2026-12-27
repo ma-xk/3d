@@ -112,7 +112,7 @@ export class Viewer {
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.viewport(0, 0, w, h);
     gl.disable(gl.SCISSOR_TEST);
-    gl.clearColor(0.925, 0.902, 0.867, 1); // --stage in style.css
+    gl.clearColor(0.914, 0.886, 0.839, 1); // --stage in style.css
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (!this.size || !w || !h) return;
     const { eye, view } = this.camera(w / h);
@@ -130,7 +130,7 @@ export class Viewer {
       gl.polygonOffset(1, 1);
       gl.uniform3f(this.at.color, 0.8, 0.785, 0.765);
       gl.drawElements(gl.TRIANGLES, side.made, gl.UNSIGNED_INT, 0);
-      gl.uniform3f(this.at.color, 0.2, 0.49, 0.95);
+      gl.uniform3f(this.at.color, 0.196, 0.408, 0.961);
       gl.drawElements(gl.TRIANGLES, side.solid.n - side.made, gl.UNSIGNED_INT, side.made * 4);
       gl.uniform1f(this.at.flat_, 1);
       gl.uniform3f(this.at.color, 0.85, 0.06, 0.2);
