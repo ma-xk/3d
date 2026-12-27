@@ -16,10 +16,11 @@ build step and no packages: the page does all the work itself and its security r
 
 ```bash
 node browser/serve.mjs                              # then open http://localhost:8080
-node --test browser/tests/engine.test.mjs           # its tests, no packages needed
+node --test browser/tests/*.test.mjs                # its tests, no packages needed
 ```
 
-It reads GLB as well, and it has no slice test. `browser/tests/referee.py` breaks shapes on purpose, lets the browser
+You can click single holes to close them or leave them open, find and slice off the floor a scan stood on, undo any of it,
+and save a 3MF, an STL and a PDF report. It reads GLB as well, and it has no slice test. `browser/tests/referee.py` breaks shapes on purpose, lets the browser
 engine clean them, and checks the files with lib3mf, manifold3d and the Python engine below. Reducing triangles uses
 [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), in `browser/vendor/`.
 

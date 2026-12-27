@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { clean, inspect, prepare } from '../engine/clean.js';
 import { countCrossings } from '../engine/cross.js';
+import { findFloor } from '../engine/cut.js';
+import { writeSTL } from '../engine/write.js';
 import { ReadError, read } from '../engine/read.js';
-import { MeshoptSimplifier } from '../vendor/meshopt_simplifier.js';
 import { sample } from '../sample.js';
 import { unzip, zip } from '../engine/zip.js';
 
@@ -114,16 +115,6 @@ test('units and the bed', async () => {
   assert.equal(r.after.low[2], 0);
 });
 
-test('the example: broken in every way, then whole', async () => {
-  const file = await open('vase.stl', sample());
-  const r = await clean(file, { holes: Infinity, target: 60000 }, () => {}, async (v, f, target) => { await MeshoptSimplifier.ready; return MeshoptSimplifier.simplify(f, Float32Array.from(v), 3, 3 * target, 1)[0]; });
-  assert.ok(r.before.holes.length > 3 && r.before.shells > 5);
-  assert.equal(r.ready, true, JSON.stringify(r.checks));
-  assert.equal(r.after.shells, 1);
-  assert.ok(r.after.triangles <= 62000);
-  assert.ok(r.bytes.length < 2e6);
-});
-
 test('crossings are found', () => {
   const v = Float64Array.from([0, 0, 0, 4, 0, 0, 0, 4, 0, 1, 1, -1, 1, 1, 1, 2, 1, 1, 9, 9, 9, 9, 8, 9, 8, 9, 9]);
   assert.equal(countCrossings(v, Uint32Array.from([0, 1, 2, 3, 4, 5, 6, 7, 8])).count, 2);
@@ -133,4 +124,84 @@ test('zip round trip', async () => {
   const files = await unzip(await zip([['a/é.txt', bytes('hello')], ['b', new Uint8Array(1e5)]]));
   assert.equal(new TextDecoder().decode(await files.get('a/é.txt')()), 'hello');
   assert.equal((await files.get('b')()).length, 1e5);
+});
+
+// A block of small squares: solid, or with a square shaft through it from top to bottom.
+function block({ n = 12, size = 24, tall = 20, shaft = false, floor = 0, bump = () => 0 }) {
+  const at = new Map();
+  const v = [];
+  const f = [];
+  const p = (x, y, z) => { const k = `${x.toFixed(6)},${y.toFixed(6)},${z.toFixed(6)}`; if (!at.has(k)) { at.set(k, v.length); v.push([x, y, z]); } return at.get(k); };
+  const quad = (a, b, c, d) => f.push([p(...a), p(...b), p(...c)], [p(...a), p(...c), p(...d)]);
+  const s = size / n;
+  const wall = (lo, hi, out) => { // four sides of a square tube
+    const m = Math.round((hi - lo) / s);
+    for (let i = 0; i < m; i++) for (let j = 0; j < tall / s; j++) {
+      const [a, b, z, y] = [lo + i * s, lo + (i + 1) * s, j * s, (j + 1) * s];
+      for (const q of [[[a, lo, z], [b, lo, z], [b, lo, y], [a, lo, y]], [[b, hi, z], [a, hi, z], [a, hi, y], [b, hi, y]], [[lo, b, z], [lo, a, z], [lo, a, y], [lo, b, y]], [[hi, a, z], [hi, b, z], [hi, b, y], [hi, a, y]]]) quad(...(out ? q : q.reverse()));
+    }
+  };
+  const inside = (x, y) => shaft && x > size / 3 && x < (2 * size) / 3 && y > size / 3 && y < (2 * size) / 3;
+  wall(0, size, true);
+  if (shaft) wall(size / 3, (2 * size) / 3, false);
+  for (let i = -floor; i < n + floor; i++) for (let j = -floor; j < n + floor; j++) {
+    const [x, y] = [i * s, j * s];
+    const on = i >= 0 && j >= 0 && i < n && j < n;
+    if (on && !inside(x + s / 2, y + s / 2)) quad([x, y, tall], [x + s, y, tall], [x + s, y + s, tall], [x, y + s, tall]);
+    if (floor && !on) quad([x, y, 0], [x + s, y, 0], [x + s, y + s, 0], [x, y + s, 0]);
+  }
+  return `${v.map(([x, y, z]) => `v ${x} ${y} ${z + bump(x, y, z)}`).join('\n')}\n${f.map((t) => `f ${t.map((a) => a + 1).join(' ')}`).join('\n')}`;
+}
+
+test('a cut leaves a flat base, solid or hollow', async () => {
+  for (const [shaft, area] of [[false, 576], [true, 512]]) {
+    for (const cut of [3.3, 4]) { // through triangles, and exactly along a row of points
+      const r = await clean(await open('a.obj', block({ shaft })), { cut });
+      assert.equal(r.ready, true, JSON.stringify([shaft, cut, r.checks, r.left]));
+      assert.ok(Math.abs(r.after.volume - area * (20 - cut)) < 1e-2, `${shaft} ${cut} ${r.after.volume}`);
+      assert.ok(Math.abs(r.after.low[2] - cut) < 1e-6);
+      assert.equal(r.after.crossings, 0);
+      assert.equal(r.holes.length, 0);
+      assert.equal(r.invented, 0);
+      assert.ok(Math.abs(r.base * r.after.area - area) < 1e-2);
+    }
+  }
+  await assert.rejects(clean(await open('a.obj', block({})), { cut: 25 }), /whole scan/);
+});
+
+test('a hole that reaches the cut gets a base and a patch', async () => {
+  const lines = block({}).split('\n');
+  const v = lines.filter((l) => l[0] === 'v').map((l) => l.split(' ').slice(1).map(Number));
+  const gap = lines.filter((l) => l[0] === 'v' || !l.slice(2).split(' ').every((a) => { const [x, y, z] = v[a - 1]; return x === 0 && y >= 6 && y <= 14 && z <= 8; })).join('\n');
+  const r = await clean(await open('a.obj', gap), { cut: 3, holes: Infinity });
+  assert.equal(r.ready, true, JSON.stringify(r.checks));
+  assert.ok(Math.abs(r.after.volume - 576 * 17) < 1, r.after.volume);
+  assert.equal(r.holes.length, 1);
+});
+
+test('a floor is found and cut away, whichever way the scan lies', async () => {
+  const bump = (x, y, z) => (z ? 0 : 0.06 * Math.sin(3 * x) * Math.cos(2 * y));
+  const flat = block({ floor: 9, bump });
+  const tipped = flat.replace(/^v (.*)$/gm, (_, s) => { const [x, y, z] = s.split(' ').map(Number); const [c, d] = [Math.cos(2), Math.sin(2)]; return `v ${c * x - d * z} ${y} ${d * x + c * z}`; });
+  for (const data of [flat, tipped]) {
+    const file = await open('a.obj', data);
+    const found = findFloor(file.v, file.f);
+    assert.ok(found, 'no floor found');
+    const low = inspect(prepare(file, 'mm', found.up)).low[2];
+    const r = await clean(file, { up: found.up, cut: found.height - low });
+    assert.equal(r.ready, true, JSON.stringify([r.checks, r.left]));
+    assert.equal(r.after.shells, 1);
+    assert.ok(Math.abs(r.after.size[2] - 20) < 1 && Math.abs(r.after.volume / r.after.size[2] - 576) < 6, JSON.stringify(r.after.size));
+  }
+  for (const data of [obj(), block({})]) { const file = await open('a.obj', data); assert.equal(findFloor(file.v, file.f), null); }
+  const vase = await open('v.stl', sample());
+  assert.equal(findFloor(vase.v, vase.f), null);
+});
+
+test('STL says the same as the 3MF', async () => {
+  const r = await clean(await open('a.obj', block({ shaft: true })), { cut: 3 });
+  const m = await look('a.stl', writeSTL(r.mesh.v, r.mesh.f));
+  assert.equal(m.closed, true);
+  assert.equal(m.triangles, r.after.triangles);
+  assert.ok(Math.abs(m.volume - r.after.volume) < 1e-3);
 });

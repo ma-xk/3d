@@ -52,7 +52,7 @@
   <section class="steps" id="how">
     <div><img src="art/scan.svg" width="240" height="240" alt="" loading="lazy"><h2>Scan</h2><p>Drop in the file from your scanner or phone app. Holes, stray bits and tangled triangles are all fine.</p></div>
     <div><img src="art/mend.svg" width="240" height="240" alt="" loading="lazy"><h2>Mend</h2><p>Scanmender repairs it in seconds, then reads the finished file back and checks its own work.</p></div>
-    <div><img src="art/solid.svg" width="240" height="240" alt="" loading="lazy"><h2>Solid</h2><p>Open the 3MF in PrusaSlicer, Bambu Studio, OrcaSlicer or Cura and print it.</p></div>
+    <div><img src="art/solid.svg" width="240" height="240" alt="" loading="lazy"><h2>Solid</h2><p>Open the 3MF or STL in PrusaSlicer, Bambu Studio, OrcaSlicer or Cura and print it.</p></div>
   </section>
 
   <section class="demo" id="demo">
@@ -74,6 +74,8 @@
     <h2>Questions</h2>
     <div>
       <details><summary>Is my scan uploaded anywhere?</summary><p>No. The work happens on your device, and the page is blocked from sending anything out. Once it has loaded you can turn off your internet and it still works.</p></details>
+      <details><summary>Can I choose which holes to close?</summary><p>Yes. Click a hole on the model to close it or leave it open, and undo it if you change your mind. A surface you leave open has no thickness there, so it may not print the way you expect.</p></details>
+      <details><summary>My scan has the table in it. Can that go?</summary><p>Yes. Scanmender can find the floor or table, slice it off and close the cut with a flat base. You can also set the height yourself.</p></details>
       <details><summary>Can it bring back detail my scanner missed?</summary><p>No. It stretches a smooth surface across each gap, a bit like a soap film. It can’t know there was a nose there.</p></details>
       <details><summary>How big can a scan be?</summary><p>That depends on your device’s memory. In our test on a desktop Mac, a scan with 1.3 million triangles took about nine seconds.</p></details>
       <details><summary>What if my file has no units?</summary><p>STL, OBJ and PLY files don’t say. Scanmender makes its best guess, shows you the size in millimeters and lets you change it.</p></details>
@@ -88,7 +90,7 @@
 <main id="tool" hidden>
 <section id="panel">
   <div id="work">
-    <p id="name"></p>
+    <div class="top"><p id="name"></p><p id="history" hidden><button id="undo" class="link">Undo</button> <button id="redo" class="link">Redo</button></p></div>
     <div id="busy" role="status"><p id="doing">Reading the file</p><progress id="bar" max="1" value="0"></progress></div>
     <p id="trouble" role="alert" hidden></p>
     <div id="result" hidden>
@@ -96,6 +98,8 @@
       <ul id="left"></ul>
       <button id="closeall" class="main" hidden>Close every hole</button>
       <a id="download" class="main"></a>
+      <p class="also"><button id="stl" class="link">Get an STL</button> <button id="pdf" class="link">Save a report (PDF)</button></p>
+      <p id="stlnote" class="small" hidden>An STL can’t say what its units are. If your slicer asks, it’s in millimeters.</p>
     </div>
     <form id="choices" hidden>
       <fieldset>
@@ -110,6 +114,19 @@
         <label><input type="radio" name="holes" value="small" checked> Close small ones, up to <input type="number" id="span" value="10" min="0.1" step="any" aria-label="Largest hole to close, in millimeters"> mm</label>
         <label><input type="radio" name="holes" value="all"> Close every hole</label>
         <label><input type="radio" name="holes" value="none"> Leave them open</label>
+        <p id="holehelp" class="small" hidden>To change one, click it on the model or in this list.</p>
+        <ul id="holes"></ul>
+        <button type="button" id="more" class="link" hidden></button>
+      </fieldset>
+      <fieldset>
+        <legend>Floor and base</legend>
+        <p class="small">Slice off the table your scan stood on, or give it a flat base.</p>
+        <button type="button" id="floor" class="plain">Find the floor</button>
+        <p id="floornote" class="small" role="status" hidden></p>
+        <label for="down">This side goes down</label>
+        <select id="down"><option value="">the bottom, as scanned</option><option value="0,0,-1">the top</option><option value="0,1,0">the front</option><option value="0,-1,0">the back</option><option value="1,0,0">the left</option><option value="-1,0,0">the right</option><option value="floor" hidden>the floor we found</option></select>
+        <label for="cut">Cut off the bottom <input type="number" id="cut" value="0" min="0" step="any"> mm</label>
+        <input type="range" id="slide" min="0" max="900" value="0" aria-label="How much to cut off the bottom">
       </fieldset>
       <fieldset>
         <legend>Extras</legend>
@@ -126,6 +143,7 @@
   <div id="tags" hidden><span id="tagbefore">Before</span><span id="tagafter">After</span></div>
   <div id="line" hidden></div>
   <input type="range" id="split" min="0" max="100" value="50" step="0.5" aria-label="How much of the before picture to show" hidden>
+  <p id="tip" hidden></p>
   <p id="key" hidden><span class="red">Open edges</span> <span class="blue">New surface</span> <span class="orange">Inside</span> <button id="home" class="link">Reset view</button></p>
 </section>
 </main>

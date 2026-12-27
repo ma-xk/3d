@@ -107,12 +107,13 @@ function coverAny(P, loop, beside, taken) {
   return one && two && [...one, ...two];
 }
 
-/** Divides the cover's triangles and evens them out. Rim points stay put. */
-function refine(P, n, tris, taken) {
+/** Divides the cover's triangles and evens them out. Rim points stay put. A
+ * flat patch needs no relaxing. */
+export function refine(P, n, tris, taken, sizes = null, relaxed = true) {
   const pts = Array.from(P);
   const D = (a, b) => dist(pts, a, b);
-  const size = [];
-  for (let i = 0; i < n; i++) size.push((D(i, (i + 1) % n) + D(i, (i + n - 1) % n)) / 2);
+  const size = sizes ? Array.from(sizes) : []; // how far apart the points are, around each one
+  if (!sizes) for (let i = 0; i < n; i++) size.push((D(i, (i + 1) % n) + D(i, (i + n - 1) % n)) / 2);
   const total = tris.reduce((s, t) => s + len(face(pts, ...t)) / 2, 0);
   const typical = [...size].sort((a, b) => a - b)[n >> 1];
   const target = Math.max(typical, Math.sqrt(total / 6000));
@@ -169,7 +170,7 @@ function refine(P, n, tris, taken) {
     relaxAll();
   }
 
-  for (let round = 0; round < 3 && size.length > n; round++) {
+  for (let round = 0; relaxed && round < 3 && size.length > n; round++) {
     film(pts, n, tris, cot);
     relaxAll();
   }
@@ -223,7 +224,7 @@ export function fillHoles(v, f, wanted) {
   for (const loop of loops) {
     const ids = loop.map((h) => f[h]);
     const rim = describeRim(v, ids, loop.reduce((s, h) => s + dist(v, f[h], f[next(h)]), 0));
-    if (!wanted(rim)) { skipped.push(rim); continue; }
+    if (!wanted(rim, ids)) { skipped.push(rim); continue; }
     const n = ids.length;
     if (n < 3) { failed++; continue; }
     // Triangles that close a hole run against the rim.

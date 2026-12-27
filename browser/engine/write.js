@@ -1,4 +1,5 @@
-// Writes one solid as a 3MF in millimeters.
+// Writes one solid in millimeters, as a 3MF or an STL.
+import { len, normal } from './mesh.js';
 import { zip } from './zip.js';
 
 const CORE = 'http://schemas.microsoft.com/3dmanufacturing/core/2015/02';
@@ -28,4 +29,21 @@ export async function write(v, f, title) {
   let at = 0;
   for (const c of chunks) { model.set(c, at); at += c.length; }
   return zip([['[Content_Types].xml', encoder.encode(TYPES)], ['_rels/.rels', encoder.encode(RELS)], ['3D/3dmodel.model', model]]);
+}
+
+/** A binary STL. It has no room for units, so millimeters has to be understood. */
+export function writeSTL(v, f) {
+  const out = new Uint8Array(84 + (50 * f.length) / 3);
+  out.set(new TextEncoder().encode('Scanmender, in millimeters'));
+  const view = new DataView(out.buffer);
+  view.setUint32(80, f.length / 3, true);
+  for (let t = 0, at = 84; t < f.length; t += 3, at += 50) {
+    const n = normal(v, f[t], f[t + 1], f[t + 2]);
+    const l = len(n) || 1;
+    for (let k = 0; k < 3; k++) {
+      view.setFloat32(at + 4 * k, n[k] / l, true);
+      for (let c = 0; c < 3; c++) view.setFloat32(at + 12 + 12 * k + 4 * c, v[3 * f[t + k] + c], true);
+    }
+  }
+  return out;
 }

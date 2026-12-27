@@ -3,9 +3,9 @@
 set -e
 cd ${0:h}; app=$(<.amplify-app); export AWS_PAGER=
 a() { aws --profile personal --region us-east-1 amplify "$@" }
-node --test tests/engine.test.mjs >/dev/null
+node --test tests/*.test.mjs >/dev/null
 a update-app --app-id $app --custom-headers file://customHttp.yml --query app.name --output text
-zip=$(mktemp -d)/site.zip; zip -q -r $zip index.html 404.html icon.svg favicon.ico apple-touch-icon.png share.jpg art style.css app.js viewer.js worker.js sample.js engine vendor -x '*.DS_Store'
+zip=$(mktemp -d)/site.zip; zip -q -r $zip index.html 404.html icon.svg favicon.ico apple-touch-icon.png share.jpg art style.css app.js viewer.js worker.js report.js type.js sample.js engine vendor -x '*.DS_Store'
 read -r job url <<< "$(a create-deployment --app-id $app --branch-name main --query '[jobId,zipUploadUrl]' --output text)"
 curl -sS --fail -T $zip -H 'Content-Type: application/zip' "$url"
 a start-deployment --app-id $app --branch-name main --job-id $job --query jobSummary.status --output text

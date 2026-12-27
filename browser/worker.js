@@ -1,11 +1,14 @@
 // Runs the engine off the page's main thread, so the page never freezes.
 import { clean, inspect, prepare } from './engine/clean.js';
-import { bounds, firstFaces } from './engine/mesh.js';
-import { ReadError, read } from './engine/read.js';
-import { shareCorners } from './engine/repair.js';
+import { findFloor, turnUp } from './engine/cut.js';
+import { bounds, firstFaces, measure } from './engine/mesh.js';
+import { ReadError, UNITS, read } from './engine/read.js';
+import { partTwins, shareCorners } from './engine/repair.js';
 import { MeshoptSimplifier } from './vendor/meshopt_simplifier.js';
+import { writeSTL } from './engine/write.js';
 
 let file = null;
+let last = null; // the finished mesh
 
 async function simplify(v, f, target) {
   await MeshoptSimplifier.ready;
@@ -44,6 +47,7 @@ onmessage = async ({ data }) => {
   try {
     if (data.bytes) {
       postMessage({ job, progress: 'Reading the file', done: 0.02 });
+      last = null;
       file = { ...(await read(data.name, data.bytes)), name: data.name.replace(/\.\w+$/, '') };
       file.size = bounds(file.v, file.f).size;
       const unit = file.unit || guess(file.size);
@@ -53,13 +57,31 @@ onmessage = async ({ data }) => {
       postMessage({ job, opened: { size: file.size, unit, told: Boolean(file.unit), notes: file.notes, before: light(m), picture } }, [picture.v.buffer, picture.f.buffer]);
       return;
     }
+    if (data.floor) {
+      const found = findFloor(file.v, file.f);
+      const low = found && bounds(turnUp(file.v, found.up), file.f).lo[2];
+      postMessage({ job, floor: found && { up: found.up, cut: (found.height - low) * UNITS[data.unit] } });
+      return;
+    }
+    if (data.stl) {
+      const v = partTwins(last.v, last.f);
+      const bytes = writeSTL(v, last.f);
+      const back = await read('check.stl', bytes); // read it back, as with the 3MF
+      let same = back.f.length === last.f.length;
+      for (let h = 0; same && h < last.f.length; h++) for (let k = 0; k < 3; k++) if (back.v[3 * back.f[h] + k] !== Math.fround(v[3 * last.f[h] + k])) same = false;
+      const m = same && last.closed && measure(...Object.values(shareCorners(back.v, back.f)).slice(0, 2));
+      if (!same || (m && !m.closed)) throw new ReadError('The STL didn’t come out right. Use the 3MF instead.');
+      postMessage({ job, stl: bytes }, [bytes.buffer]);
+      return;
+    }
     const r = await clean(file, data.options, (progress, done) => postMessage({ job, progress, done }), simplify);
-    const before = prepare(file, data.options.unit);
+    const before = prepare(file, data.options.unit, data.options.up);
+    last = { ...r.mesh, closed: r.after.closed };
     const reduced = r.steps.some((s) => s.title === 'Fewer triangles'); // then no triangle is an original
-    const order = reduced ? {} : sort(before, r.mesh);
+    const order = reduced ? { whole: true } : sort(r.scan, r.mesh);
     const one = show(before, r.before);
     const two = show(r.mesh, r.after, order);
-    postMessage({ job, cleaned: { ...r, before: light(r.before), after: light(r.after), mesh: undefined, pictures: [one, two], painted: !reduced } }, [one.v.buffer, one.f.buffer, two.v.buffer, two.f.buffer, r.bytes.buffer]);
+    postMessage({ job, cleaned: { ...r, before: light(r.before), after: light(r.after), mesh: undefined, scan: undefined, pictures: [one, two], painted: !reduced } }, [one.v.buffer, one.f.buffer, two.v.buffer, two.f.buffer, r.bytes.buffer]);
   } catch (e) {
     if (e instanceof ReadError) postMessage({ job, error: e.message });
     else postMessage({ job, error: `Something went wrong: ${e.message}`, unexpected: e.stack });

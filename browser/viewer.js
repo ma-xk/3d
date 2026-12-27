@@ -3,9 +3,9 @@ const VERTEX = `#version 300 es
 uniform mat4 view; in vec3 at; out vec3 where;
 void main() { gl_Position = view * vec4(at, 1.0); where = at; }`;
 const SOLID = `#version 300 es
-precision highp float; uniform vec3 color, eye; uniform float flat_; in vec3 where; out vec4 ink;
+precision highp float; uniform vec3 color, eye; uniform float flat_, alpha; in vec3 where; out vec4 ink;
 void main() {
-  if (flat_ > 0.5) { ink = vec4(color, 1.0); return; }
+  if (flat_ > 0.5) { ink = vec4(color, alpha); return; }
   vec3 n = normalize(cross(dFdx(where), dFdy(where))), e = normalize(eye - where);
   float lit = abs(dot(n, e));
   ink = vec4((gl_FrontFacing ? color : vec3(0.93, 0.55, 0.16)) * (0.34 + 0.72 * lit), 1.0);
@@ -27,9 +27,13 @@ export class Viewer {
     gl.bindAttribLocation(program, 0, 'at');
     gl.linkProgram(program);
     gl.useProgram(program);
-    this.at = Object.fromEntries(['view', 'color', 'eye', 'flat_'].map((n) => [n, gl.getUniformLocation(program, n)]));
+    this.at = Object.fromEntries(['view', 'color', 'eye', 'flat_', 'alpha'].map((n) => [n, gl.getUniformLocation(program, n)]));
     gl.enable(gl.DEPTH_TEST);
     this.sides = { before: null, after: null };
+    this.holes = null; // every hole there was, open or closed
+    this.lit = -1; // the hole that is pointed at
+    this.plane = null; // where a cut would go
+    this.ontap = this.onpoint = () => {};
     this.split = 0.5;
     this.still = false; // on the home page the wheel scrolls the page instead of zooming
     this.turn = [-0.6, 0.35];
@@ -57,11 +61,111 @@ export class Viewer {
         if (faces) make(gl.ELEMENT_ARRAY_BUFFER, faces);
         return { vao, n: faces ? faces.length : points.length / 3 };
       };
-      this.sides[side] = { solid: load(mesh.v, mesh.f), rims: load(mesh.rims), made: mesh.made * 3, buffers };
+      this.sides[side] = { solid: load(mesh.v, mesh.f), rims: load(mesh.rims), made: mesh.made * 3, whole: mesh.whole, buffers };
       this.low = mesh.low;
       this.size = mesh.size;
     }
     this.draw();
+  }
+
+  /** Holes as fans of triangles, so that they can be lit up and clicked. */
+  setHoles(holes) {
+    const gl = this.gl;
+    if (!gl) return;
+    if (this.holes) { gl.deleteVertexArray(this.holes.vao); gl.deleteBuffer(this.holes.buffer); }
+    this.holes = null;
+    this.lit = -1;
+    if (holes.length) {
+      const at = [];
+      const spans = [];
+      for (const { ring } of holes) {
+        const n = ring.length / 3;
+        const mid = [0, 1, 2].map((k) => { let s = 0; for (let i = k; i < ring.length; i += 3) s += ring[i]; return s / n; });
+        spans.push([at.length / 3, 3 * n]);
+        for (let i = 0; i < n; i++) { const a = 3 * i; const b = 3 * ((i + 1) % n); at.push(...mid, ring[a], ring[a + 1], ring[a + 2], ring[b], ring[b + 1], ring[b + 2]); }
+      }
+      const vao = gl.createVertexArray();
+      const buffer = gl.createBuffer();
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(at), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      this.holes = { vao, buffer, spans, list: holes };
+    }
+    this.draw();
+  }
+
+  /** The hole at this point of the canvas, or the nearest within `reach` pixels. */
+  holeAt(x, y, reach) {
+    const { gl, canvas, holes } = this;
+    const side = this.sides.after;
+    if (!gl || !holes || !side) return -1;
+    const ratio = canvas.width / canvas.clientWidth;
+    const r = Math.round(reach * ratio);
+    const n = 2 * r + 1;
+    const [px, py] = [Math.round(x * ratio), Math.round(canvas.height - y * ratio)];
+    if (!this.net || this.net.n !== n) {
+      if (this.net) { gl.deleteFramebuffer(this.net.frame); gl.deleteRenderbuffer(this.net.ink); gl.deleteRenderbuffer(this.net.depth); }
+      const [frame, ink, depth] = [gl.createFramebuffer(), gl.createRenderbuffer(), gl.createRenderbuffer()];
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+      for (const [b, kind, place] of [[ink, gl.RGBA8, gl.COLOR_ATTACHMENT0], [depth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]]) { gl.bindRenderbuffer(gl.RENDERBUFFER, b); gl.renderbufferStorage(gl.RENDERBUFFER, kind, n, n); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, place, gl.RENDERBUFFER, b); }
+      this.net = { n, frame, ink, depth };
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.net.frame);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.viewport(r - px, r - py, canvas.width, canvas.height);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const { eye, view } = this.camera(canvas.width / canvas.height);
+    gl.uniformMatrix4fv(this.at.view, false, view);
+    gl.uniform3fv(this.at.eye, eye);
+    gl.uniform1f(this.at.flat_, 1);
+    gl.uniform1f(this.at.alpha, 1);
+    gl.uniform3f(this.at.color, 0, 0, 0);
+    const solid = side.whole ? this.sides.before : side; // only what was scanned hides a hole
+    gl.bindVertexArray(solid.solid.vao);
+    gl.drawElements(gl.TRIANGLES, solid.made, gl.UNSIGNED_INT, 0);
+    gl.bindVertexArray(holes.vao);
+    holes.spans.forEach(([from, count], i) => { gl.uniform3f(this.at.color, ((i + 1) & 255) / 255, ((i + 1) >> 8) / 255, 0); gl.drawArrays(gl.TRIANGLES, from, count); });
+    const seen = new Uint8Array(4 * n * n);
+    gl.readPixels(0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, seen);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    let best = -1;
+    let off = reach * reach * ratio * ratio;
+    for (let i = 0; i < n * n; i++) {
+      const id = seen[4 * i] + 256 * seen[4 * i + 1];
+      const d = (i % n - r) ** 2 + (Math.floor(i / n) - r) ** 2;
+      if (id && d <= off) { off = d; best = id - 1; }
+    }
+    return best;
+  }
+
+  /** Turns to face a hole. */
+  face(i) {
+    const { center, facing, span } = this.holes.list[i];
+    const l = Math.hypot(...facing) || 1;
+    const back = facing.map((x) => x / l);
+    this.turn = [Math.hypot(back[0], back[1]) > 0.02 ? Math.atan2(back[0], -back[1]) : -0.6, Math.min(1.45, Math.max(-1.45, Math.asin(back[2])))];
+    const reach = Math.hypot(...this.size) / 2 || 1;
+    this.zoom = Math.min(5, Math.max(1, (0.5 * reach) / span));
+    const [a, b] = this.turn;
+    const d = center.map((x, k) => x - this.low[k] - this.size[k] / 2);
+    const along = (axis) => -d.reduce((s, x, k) => s + x * axis[k], 0) / (reach * 2.4);
+    this.shift = [along([Math.cos(a), Math.sin(a), 0]), along([-Math.sin(a) * Math.sin(b), Math.cos(a) * Math.sin(b), Math.cos(b)])];
+    this.draw();
+  }
+
+  /** A picture of one side, as a JPEG. */
+  async shot(side, w, h) {
+    const { canvas } = this;
+    const keep = [this.lit, this.plane];
+    [this.lit, this.plane] = [-1, null];
+    this.paint([w, h], side);
+    const out = new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.92)); // takes the picture now, and packs it later
+    [this.lit, this.plane] = keep;
+    this.paint();
+    return { bytes: new Uint8Array(await (await out).arrayBuffer()), w, h };
   }
 
   home() { this.turn = [-0.6, 0.35]; this.zoom = 1; this.shift = [0, 0]; this.draw(); }
@@ -70,12 +174,26 @@ export class Viewer {
     const c = this.canvas;
     const down = new Map();
     let apart = 0;
-    c.addEventListener('pointerdown', (e) => { c.setPointerCapture(e.pointerId); down.set(e.pointerId, [e.clientX, e.clientY]); apart = 0; });
-    for (const x of ['pointerup', 'pointercancel']) c.addEventListener(x, (e) => { down.delete(e.pointerId); apart = 0; });
+    let tap = null;
+    let point = null;
+    const spot = (e) => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    c.addEventListener('pointerdown', (e) => { c.setPointerCapture(e.pointerId); down.set(e.pointerId, [e.clientX, e.clientY]); apart = 0; tap = down.size === 1 && e.button === 0 && !e.shiftKey ? { x: e.clientX, y: e.clientY, at: e.timeStamp } : null; this.onpoint(-1); });
+    for (const x of ['pointerup', 'pointercancel']) c.addEventListener(x, (e) => {
+      down.delete(e.pointerId);
+      apart = 0;
+      if (x === 'pointerup' && tap && !this.still && e.timeStamp - tap.at < 600 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 6) { const i = this.holeAt(...spot(e), e.pointerType === 'mouse' ? 5 : 16); if (i >= 0) this.ontap(i); }
+      tap = null;
+    });
+    c.addEventListener('pointerleave', () => { point = null; this.onpoint(-1); });
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     c.addEventListener('pointermove', (e) => {
       const was = down.get(e.pointerId);
-      if (!was) return;
+      if (!was) {
+        if (e.pointerType !== 'mouse' || this.still) return;
+        if (!point) requestAnimationFrame(() => { if (!point || down.size) { point = null; return; } const [x, y] = point; point = null; this.onpoint(this.holeAt(x, y, 5), x, y); });
+        point = spot(e);
+        return;
+      }
       const [dx, dy] = [e.clientX - was[0], e.clientY - was[1]];
       down.set(e.pointerId, [e.clientX, e.clientY]);
       if (down.size === 2) {
@@ -104,11 +222,10 @@ export class Viewer {
     requestAnimationFrame(() => { this.waiting = false; this.paint(); });
   }
 
-  paint() {
+  paint(size, only) {
     const { gl, canvas } = this;
     const ratio = Math.min(devicePixelRatio || 1, 2);
-    const w = Math.round(canvas.clientWidth * ratio);
-    const h = Math.round(canvas.clientHeight * ratio);
+    const [w, h] = size || [Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio)];
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.viewport(0, 0, w, h);
     gl.disable(gl.SCISSOR_TEST);
@@ -119,12 +236,13 @@ export class Viewer {
     gl.uniformMatrix4fv(this.at.view, false, view);
     gl.uniform3fv(this.at.eye, eye);
     const { before, after } = this.sides;
-    const cut = before && after ? Math.round(w * this.split) : after ? 0 : w;
+    const cut = only ? (only === 'before' ? w : 0) : before && after ? Math.round(w * this.split) : after ? 0 : w;
     gl.enable(gl.SCISSOR_TEST);
     for (const [side, from, to] of [[before, 0, cut], [after, cut, w]]) {
       if (!side || to <= from) continue;
       gl.scissor(from, 0, to - from, h);
       gl.uniform1f(this.at.flat_, 0);
+      gl.uniform1f(this.at.alpha, 1);
       gl.bindVertexArray(side.solid.vao);
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1, 1);
@@ -137,6 +255,33 @@ export class Viewer {
       gl.bindVertexArray(side.rims.vao);
       gl.drawArrays(gl.LINES, 0, side.rims.n);
     }
+    gl.disable(gl.SCISSOR_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    if (this.lit >= 0 && this.holes) { // through everything, so that a hole round the back shows too
+      gl.disable(gl.DEPTH_TEST);
+      gl.uniform3f(this.at.color, 0.125, 0.114, 0.102);
+      gl.uniform1f(this.at.alpha, 0.45);
+      gl.bindVertexArray(this.holes.vao);
+      gl.drawArrays(gl.TRIANGLES, ...this.holes.spans[this.lit]);
+      gl.enable(gl.DEPTH_TEST);
+    }
+    if (this.plane) {
+      const { z, low, size: s } = this.plane;
+      const pad = 0.12 * Math.max(s[0], s[1]);
+      const [x0, y0, x1, y1] = [low[0] - pad, low[1] - pad, low[0] + s[0] + pad, low[1] + s[1] + pad];
+      this.sheet ||= (() => { const vao = gl.createVertexArray(); const b = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); return { vao, b }; })();
+      gl.bindVertexArray(this.sheet.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.sheet.b);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([x0, y0, z, x1, y0, z, x1, y1, z, x0, y1, z]), gl.DYNAMIC_DRAW);
+      gl.uniform1f(this.at.flat_, 1);
+      gl.uniform3f(this.at.color, 0.125, 0.114, 0.102);
+      gl.uniform1f(this.at.alpha, 0.35);
+      gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
+      gl.uniform1f(this.at.alpha, 1);
+      gl.drawArrays(gl.LINE_LOOP, 0, 4);
+    }
+    gl.disable(gl.BLEND);
   }
 
   camera(wide) {

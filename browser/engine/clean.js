@@ -1,5 +1,6 @@
 // The whole job: a scan goes in, a checked 3MF and a report come out.
-import { bounds, keepFaces, measure } from './mesh.js';
+import { ON, flatBase, slice, turnUp } from './cut.js';
+import { bounds, dist, keepFaces, measure } from './mesh.js';
 import { countCrossings } from './cross.js';
 import { fillHoles } from './fill.js';
 import * as fix from './repair.js';
@@ -13,18 +14,22 @@ export const DEFAULTS = {
   holes: 10, // mm across; Infinity closes every hole
   target: 0, // triangles to reduce to; 0 keeps them all
   bed: false, // move the lowest point to z = 0
+  up: null, // which way in the scan is up: [x, y, z]
+  cut: 0, // mm to slice off the bottom, once it is upright
+  picks: [], // choices for single holes: { center, span, close }, in mm
 };
 
 const n = (x) => x.toLocaleString('en-US');
 const many = (x, one, more = `${one}s`) => `${n(x)} ${x === 1 ? one : more}`;
 const mm = (x) => (x >= 100 ? x.toFixed(0) : x >= 1 ? x.toFixed(1) : x.toPrecision(2));
 
-/** Turns what was read into one mesh in millimeters. */
-export function prepare(file, unit) {
+/** Turns what was read into one mesh in millimeters, the right way up. */
+export function prepare(file, unit, up) {
   const used = unit || file.unit || 'mm';
   const mesh = file.soup ? fix.shareCorners(file.v, file.f) : { ...fix.compact(file.v, file.f), merged: 0 };
   const scale = UNITS[used];
-  return { v: scale === 1 ? mesh.v : mesh.v.map((x) => x * scale), f: mesh.f, unit: used, merged: mesh.merged };
+  const v = scale === 1 ? mesh.v : mesh.v.map((x) => x * scale);
+  return { v: up ? turnUp(v, up) : v, f: mesh.f, unit: used, merged: mesh.merged };
 }
 
 export function inspect(mesh) {
@@ -33,13 +38,45 @@ export function inspect(mesh) {
   return m;
 }
 
+/** What someone chose for this hole, if they did. A repair can change a rim a
+ * little, and can leave a smaller hole inside one that was meant to close. */
+function chosen(picks, rim) {
+  let best = null;
+  let off = 0.25;
+  for (const p of picks) {
+    const away = Math.hypot(...rim.center.map((x, k) => x - p.center[k]));
+    const o = away / p.span + Math.abs(1 - rim.span / p.span);
+    if (o < off) { off = o; best = p; } else if (!best && p.close && away + rim.span / 2 <= 0.55 * p.span) best = p;
+  }
+  return best;
+}
+
+/** Points along a rim, enough to draw it, and the way it faces. */
+function outline(v, ids) {
+  const every = Math.max(1, ids.length / 160);
+  const ring = [];
+  for (let i = 0; i < ids.length; i += every) { const a = 3 * ids[Math.floor(i)]; ring.push(v[a], v[a + 1], v[a + 2]); }
+  const n = [0, 0, 0];
+  for (let i = 0; i < ring.length; i += 3) { const j = (i + 3) % ring.length; for (let k = 0; k < 3; k++) n[k] -= ring[i + (k + 1) % 3] * ring[j + (k + 2) % 3] - ring[i + (k + 2) % 3] * ring[j + (k + 1) % 3]; }
+  return { ring, facing: n };
+}
+
 export async function clean(file, options = {}, tell = () => {}, simplify = null) {
   const o = { ...DEFAULTS, ...options };
   const steps = [];
   const step = (title, text, changed = true) => steps.push({ title, text, changed });
   tell('Measuring the scan', 0.05);
-  let { v, f, unit, merged } = prepare(file, o.unit);
+  let { v, f, unit, merged } = prepare(file, o.unit, o.up);
   const before = inspect({ v, f });
+  const floor = o.cut > 0 ? before.low[2] + o.cut : null;
+  if (o.up && o.up[2] !== 1) step('Upright', 'Turned the scan so that the side you chose is at the bottom.');
+  if (floor !== null) {
+    const cut = slice(v, f, floor);
+    if (!cut.f.length) throw new ReadError('That cut takes away the whole scan. Cut off less.');
+    ({ v, f } = fix.compact(cut.v, cut.f));
+  }
+  const scan = { v, f }; // what is left of the scan itself, before anything is repaired
+  const uncut = bounds(v, f).size;
 
   tell('Closing cracks', 0.2);
   const rims = fix.weldRims(v, f, o.weld);
@@ -80,6 +117,9 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
   const tangle = { crowded: 0, removed: 0, split: 0 };
   const facing = { agreed: 0, turned: 0 };
   const filled = { holes: 0, added: 0, area: 0 };
+  const base = { added: 0, area: 0 };
+  const flat = (rim, ids) => floor !== null && ids.every((a) => Math.abs(v[3 * a + 2] - floor) <= ON);
+  const holes = []; // every hole there was to close, for the page to show
   const settle = () => {
     const u = fix.untangle(v, f);
     v = u.v;
@@ -91,8 +131,20 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
     f = t.f;
     return t;
   };
-  const close = () => {
-    const filling = fillHoles(v, f, (rim) => rim.span <= o.holes);
+  const shut = (rim, ids) => flat(rim, ids) || (chosen(o.picks, rim)?.close ?? rim.span <= o.holes);
+  const any = o.holes > 0 || floor !== null || o.picks.some((p) => p.close);
+  const close = (list) => {
+    if (floor !== null) {
+      const b = flatBase(v, f, floor);
+      ({ v, f } = b);
+      base.added += b.added;
+      base.area += b.area;
+    }
+    const filling = fillHoles(v, f, (rim, ids) => {
+      const yes = shut(rim, ids);
+      if (list && !flat(rim, ids)) list.push({ center: rim.center, span: rim.span, close: yes, ...outline(v, ids) });
+      return yes;
+    });
     v = filling.v;
     f = filling.f;
     filled.holes += filling.filled;
@@ -110,7 +162,7 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
     facing.agreed += t.agreed;
     facing.turned += t.turned;
     tell('Closing holes', 0.5 + 0.03 * round);
-    if (!(o.holes > 0) || !close()) break;
+    if (!close(round === 0 ? holes : null)) break;
   }
   settle();
 
@@ -118,11 +170,11 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
   // out a small patch around each and close it again, if that leaves fewer.
   let rebuilt = 0;
   const uncross = () => {
-    if (!(o.holes > 0)) return;
+    if (!any) return;
     let now = countCrossings(v, f, { seconds: 8 });
     for (const reach of [0, 1, 2, 3]) {
       if (!now?.count || now.count > Math.max(50, 0.02 * (f.length / 3))) return;
-      const old = { v, f, holes: measure(v, f), filled: { ...filled }, tangle: { ...tangle }, removed, specks };
+      const old = { v, f, holes: measure(v, f), filled: { ...filled }, base: { ...base }, tangle: { ...tangle }, removed, specks };
       let out = now.hit;
       for (let k = 0; k <= reach; k++) out = fix.spread(f, v.length / 3, out);
       f = keepFaces(f, (t) => !out[t]);
@@ -132,15 +184,17 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
       const m = measure(v, f);
       const then = countCrossings(v, f, { seconds: 8 });
       const size = m.size.every((x, k) => Math.abs(x - old.holes.size[k]) <= Math.max(0.002 * old.holes.size[k], 0.02));
-      if (then && then.count < now.count && m.holes.length <= old.holes.holes.length && m.openEdges <= old.holes.openEdges + 4 && m.shells <= old.holes.shells && size) { now = then; rebuilt += taken; } else ({ v, f, removed, specks } = old, Object.assign(filled, old.filled), Object.assign(tangle, old.tangle));
+      if (then && then.count < now.count && m.holes.length <= old.holes.holes.length && m.openEdges <= old.holes.openEdges + 4 && m.shells <= old.holes.shells && size) { now = then; rebuilt += taken; } else ({ v, f, removed, specks } = old, Object.assign(filled, old.filled), Object.assign(base, old.base), Object.assign(tangle, old.tangle));
     }
   };
   tell('Smoothing out overlaps', 0.62);
   uncross();
-  step('Specks', !(o.specks > 0) ? 'Left alone, as you asked.' : removed ? `Removed ${many(removed, 'loose piece')} (${many(specks, 'triangle')}).${before.size.some((x, k) => Math.abs(x - alone[k]) > 0.05) ? ` Without them the model is ${alone.map(mm).join(' × ')} mm.` : ''}` : 'None.', removed > 0);
+  step('Specks', !(o.specks > 0) ? 'Left alone, as you asked.' : removed ? `Removed ${many(removed, 'loose piece')} (${many(specks, 'triangle')}).${uncut.some((x, k) => Math.abs(x - alone[k]) > 0.05) ? ` Without them the model is ${alone.map(mm).join(' × ')} mm.` : ''}` : 'None.', removed > 0);
   step('Tangles', [tangle.crowded && `Fixed ${many(tangle.crowded, 'edge')} shared by three or more triangles, by removing ${many(tangle.removed, 'triangle')}.${trimmed}`, tangle.split && `Separated ${many(tangle.split, 'point')} where two surfaces touched.`].filter(Boolean).join(' ') || 'None.', Boolean(tangle.crowded || tangle.split));
   step('Inside and out', [facing.agreed && `Flipped ${many(facing.agreed, 'triangle')} to match their neighbors.`, facing.turned && `Turned ${many(facing.turned, 'inside-out piece')} the right way.`].filter(Boolean).join(' ') || 'Already right.', Boolean(facing.agreed || facing.turned));
-  step('Holes', !(o.holes > 0) ? 'Left open, as you asked.' : filled.holes ? `Closed ${many(filled.holes, 'hole')} with ${many(filled.added, 'new triangle')}.` : before.holes.length ? 'None small enough to close.' : 'None.', filled.holes > 0);
+  if (floor !== null) step('Base', `Cut ${mm(o.cut)} mm off the bottom${base.added ? ' and closed it with a flat base' : ''}.`);
+  const kept = holes.filter((h) => !h.close && chosen(o.picks, h)).length;
+  step('Holes', !any ? 'Left open, as you asked.' : filled.holes ? `Closed ${many(filled.holes, 'hole')} with ${many(filled.added, 'new triangle')}.${kept ? ` Left ${many(kept, 'other')} open, as you asked.` : ''}` : before.holes.length ? 'None small enough to close.' : 'None.', filled.holes > 0);
 
   if (rebuilt) step('Overlaps', `Rebuilt ${many(rebuilt, 'triangle')} that cut through others or sat next to them.`);
 
@@ -150,7 +204,7 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
     f = await simplify(v, f, o.target);
     ({ v, f } = fix.compact(v, f));
     settle();
-    if (o.holes > 0 && close()) settle();
+    if (any && close()) settle();
     uncross();
     step('Fewer triangles', `Went from ${n(from)} to ${n(f.length / 3)}.`);
   }
@@ -172,14 +226,17 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
   const sized = wanted.every((x, k) => Math.abs(x - after.size[k]) <= Math.max(slack * x, 0.05));
   const checks = [
     ['The file says exactly what we meant to write', exact && back.unit === 'mm'],
-    ['It is the same size as the scan, not counting specks', sized],
+    [floor === null ? 'It is the same size as the scan, not counting specks' : 'It is the same size as the scan, not counting specks and what you cut off', sized],
     ['The surface is closed, with no holes', after.closed],
     ['No edge or point is tangled', !after.crowdedEdges && !after.pinchedVertices],
     ['The outside faces out', after.facing === 'outward'],
   ].map(([text, ok]) => ({ text, ok }));
 
   const left = [];
-  if (after.holes.length) left.push(`${many(after.holes.length, 'hole is', 'holes are')} still open. The widest is ${mm(after.holes[0].span)} mm across. ${o.holes === Infinity ? 'They could not be closed.' : 'Choose “Close every hole” to cover them.'}`);
+  const open = after.holes.filter((h) => { const p = chosen(o.picks, h); return !p || p.close; });
+  const asked = after.holes.length - open.length;
+  if (asked) left.push(`You left ${many(asked, 'hole')} open. The surface has no thickness there, so a slicer may close it or print it wrong.`);
+  if (open.length) left.push(`${many(open.length, 'hole is', 'holes are')} still open. The widest is ${mm(open[0].span)} mm across. ${o.holes === Infinity ? 'They could not be closed.' : 'Click a hole to close it, or close them all.'}`);
   if (after.crossings) left.push(`${many(after.crossings, 'triangle cuts', 'triangles cut')} through others. Most slicers cope with this. Look at the slice preview before printing.`);
   if (after.crossings === null) left.push('We ran out of time looking for triangles that cut through each other.');
   if (after.slivers) left.push(`${many(after.slivers, 'triangle has', 'triangles have')} almost no area. Slicers ignore them.`);
@@ -189,7 +246,9 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
 
   tell('Done', 1);
   return {
-    ready: checks.every((c) => c.ok), before, after, steps, checks, left, invented, bytes,
+    ready: checks.every((c) => c.ok), before, after, steps, checks, left, invented, bytes, scan,
+    base: after.area ? base.area / after.area : 0,
+    holes: holes.sort((a, b) => b.span - a.span),
     mesh: { v: back.v, f: back.f }, unit: UNIT_NAMES[unit], notes: file.notes,
   };
 }

@@ -1,7 +1,7 @@
 // Cleaning steps. Each one takes a mesh and says what it changed. None of them
 // scales the model, and only filling holes adds surface.
 import {
-  Edges, Groups, containers, cornerGroups, dist, firstCopies, firstFaces, keepFaces, len, mix, next, normal,
+  Edges, Groups, containers, cornerGroups, dist, firstCopies, firstFaces, keepFaces, len, mix, next, normal, prev,
   shellVolumes, shells, sliverTest, usesTwice,
 } from './mesh.js';
 
@@ -271,4 +271,26 @@ export function spread(f, nv, marked) {
   const at = new Uint8Array(nv);
   for (let h = 0; h < f.length; h++) if (marked[(h / 3) | 0]) at[f[h]] = 1;
   return Uint8Array.from({ length: f.length / 3 }, (_, t) => at[f[3 * t]] | at[f[3 * t + 1]] | at[f[3 * t + 2]]);
+}
+
+/** Pulls apart points that sit in exactly the same place, by 0.002 mm. A format
+ * that stores only positions, such as STL, would join them again. */
+export function partTwins(v, f) {
+  const at = new Map();
+  const twin = new Set();
+  const single = Float32Array.from(v);
+  for (let a = 0; a < v.length / 3; a++) {
+    const key = `${single[3 * a]},${single[3 * a + 1]},${single[3 * a + 2]}`;
+    if (at.has(key)) twin.add(a).add(at.get(key));
+    else at.set(key, a);
+  }
+  if (!twin.size) return v;
+  const pull = new Map([...twin].map((a) => [a, [0, 0, 0]]));
+  for (let h = 0; h < f.length; h++) {
+    const to = pull.get(f[h]);
+    if (to) for (const o of [next(h), prev(h)]) for (let k = 0; k < 3; k++) to[k] += v[3 * f[o] + k] - v[3 * f[h] + k];
+  }
+  const w = Float64Array.from(v);
+  for (const [a, d] of pull) { const l = len(d) || 1; for (let k = 0; k < 3; k++) w[3 * a + k] += (0.002 * d[k]) / l; }
+  return w;
 }
