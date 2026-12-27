@@ -74,11 +74,13 @@
     <h2>Questions</h2>
     <div>
       <details><summary>Is my scan uploaded anywhere?</summary><p>No. The work happens on your device, and the page is blocked from sending anything out. Once it has loaded you can turn off your internet and it still works.</p></details>
-      <details><summary>Can I choose which holes to close?</summary><p>Yes. Click a hole on the model to close it or leave it open, and undo it if you change your mind. A surface you leave open has no thickness there, so it may not print the way you expect.</p></details>
+      <details><summary>Can I choose which holes to close?</summary><p>Yes. Click a hole on the model to close it or leave it open, and undo it if you change your mind. You can click loose pieces to remove them too. A surface you leave open has no thickness there, so it may not print the way you expect.</p></details>
+      <details><summary>Can I check a measurement before I print?</summary><p>Yes. Press Measure, then click two points on the model. It shows the straight distance between them in millimeters.</p></details>
       <details><summary>My scan has the table in it. Can that go?</summary><p>Yes. Scanmender can find the floor or table, slice it off and close the cut with a flat base. You can also set the height yourself.</p></details>
       <details><summary>Can it bring back detail my scanner missed?</summary><p>No. It stretches a smooth surface across each gap, a bit like a soap film. It can’t know there was a nose there.</p></details>
-      <details><summary>How big can a scan be?</summary><p>That depends on your device’s memory. In our test on a desktop Mac, a scan with 1.3 million triangles took about nine seconds.</p></details>
+      <details><summary>How big can a scan be?</summary><p>That depends on your device’s memory. On a desktop Mac, half of our test scans took under five seconds, and the biggest, with 2.8 million triangles, took about 40.</p></details>
       <details><summary>What if my file has no units?</summary><p>STL, OBJ and PLY files don’t say. Scanmender makes its best guess, shows you the size in millimeters and lets you change it.</p></details>
+      <details><summary>Has it been tested on real scans?</summary><p>Yes, on 36 that other people made with phones, cameras and scanners. With every hole closed, 33 came out ready and three didn’t. We haven’t printed any of them yet. <a href="https://github.com/ma-xk/3d/blob/browser/browser/tests/real/RESULTS.md">See every result, failures included</a>.</p></details>
       <details><summary>Will it definitely print?</summary><p>No program can promise that. Thin walls, supports and whether it fits your printer are still up to you and your slicer.</p></details>
       <details><summary>Does it keep color or texture?</summary><p>No, only the shape.</p></details>
     </div>
@@ -96,6 +98,7 @@
     <div id="result" hidden>
       <h2 id="verdict"></h2>
       <ul id="left"></ul>
+      <div id="ground" hidden><p>It looks like the ground or a table was scanned too.</p><button id="offground" class="main">Slice it off</button></div>
       <button id="closeall" class="main" hidden>Close every hole</button>
       <a id="download" class="main"></a>
       <p class="also"><button id="stl" class="link">Get an STL</button> <button id="pdf" class="link">Save a report (PDF)</button></p>
@@ -103,23 +106,28 @@
     </div>
     <form id="choices" hidden>
       <fieldset>
-        <legend>Size</legend>
         <p id="size"></p>
-        <label for="unit">The file’s numbers are in</label>
-        <select id="unit"><option value="mm">millimeters</option><option value="cm">centimeters</option><option value="m">meters</option><option value="in">inches</option><option value="ft">feet</option><option value="um">micrometers</option></select>
         <p id="unitnote" class="small"></p>
+        <button type="button" id="resize" class="link">Wrong size?</button>
+        <label id="units" for="unit" hidden>The file’s numbers are in <select id="unit"><option value="mm">millimeters</option><option value="cm">centimeters</option><option value="m">meters</option><option value="in">inches</option><option value="ft">feet</option><option value="um">micrometers</option></select></label>
       </fieldset>
-      <fieldset>
-        <legend>Holes</legend>
-        <label><input type="radio" name="holes" value="small" checked> Close small ones, up to <input type="number" id="span" value="10" min="0.1" step="any" aria-label="Largest hole to close, in millimeters"> mm</label>
+      <details id="holebox">
+        <summary>Holes <span id="holecount"></span></summary>
+        <label><input type="radio" name="holes" value="small" checked> Close small ones, up to <input type="number" id="span" value="10" min="0" step="any" aria-label="Largest hole to close, in millimeters"> mm</label>
         <label><input type="radio" name="holes" value="all"> Close every hole</label>
         <label><input type="radio" name="holes" value="none"> Leave them open</label>
         <p id="holehelp" class="small" hidden>To change one, click it on the model or in this list.</p>
-        <ul id="holes"></ul>
+        <ul id="holes" class="list"></ul>
         <button type="button" id="more" class="link" hidden></button>
-      </fieldset>
-      <fieldset>
-        <legend>Floor and base</legend>
+      </details>
+      <details id="piecebox" hidden>
+        <summary>Loose pieces <span id="piececount"></span></summary>
+        <p class="small">To remove one, click it on the model or in this list.</p>
+        <ul id="pieces" class="list"></ul>
+        <button type="button" id="mainonly" class="link">Keep only the largest</button>
+      </details>
+      <details id="floorbox">
+        <summary>Floor and base</summary>
         <p class="small">Slice off the table your scan stood on, or give it a flat base.</p>
         <button type="button" id="floor" class="plain">Find the floor</button>
         <p id="floornote" class="small" role="status" hidden></p>
@@ -127,13 +135,13 @@
         <select id="down"><option value="">the bottom, as scanned</option><option value="0,0,-1">the top</option><option value="0,1,0">the front</option><option value="0,-1,0">the back</option><option value="1,0,0">the left</option><option value="-1,0,0">the right</option><option value="floor" hidden>the floor we found</option></select>
         <label for="cut">Cut off the bottom <input type="number" id="cut" value="0" min="0" step="any"> mm</label>
         <input type="range" id="slide" min="0" max="900" value="0" aria-label="How much to cut off the bottom">
-      </fieldset>
-      <fieldset>
-        <legend>Extras</legend>
+      </details>
+      <details id="extras">
+        <summary>More options</summary>
         <label><input type="checkbox" id="specks" checked> Remove loose specks</label>
         <label><input type="checkbox" id="bed"> Stand it at zero height</label>
         <label><input type="checkbox" id="fewer"> Reduce to <input type="number" id="target" value="200000" min="100" step="1000" aria-label="Triangles to reduce to"> triangles</label>
-      </fieldset>
+      </details>
     </form>
     <button id="another" class="link">Open another scan</button>
   </div>
@@ -143,7 +151,10 @@
   <div id="tags" hidden><span id="tagbefore">Before</span><span id="tagafter">After</span></div>
   <div id="line" hidden></div>
   <input type="range" id="split" min="0" max="100" value="50" step="0.5" aria-label="How much of the before picture to show" hidden>
+  <svg id="tape" aria-hidden="true" hidden><line/><circle r="5"/><circle r="5"/></svg>
   <p id="tip" hidden></p>
+  <p id="reading" role="status" hidden></p>
+  <button id="measure" class="plain" aria-pressed="false" hidden>Measure</button>
   <p id="key" hidden><span class="red">Open edges</span> <span class="blue">New surface</span> <span class="orange">Inside</span> <button id="home" class="link">Reset view</button></p>
 </section>
 </main>

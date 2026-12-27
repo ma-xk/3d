@@ -19,10 +19,26 @@ node browser/serve.mjs                              # then open http://localhost
 node --test browser/tests/*.test.mjs                # its tests, no packages needed
 ```
 
-You can click single holes to close them or leave them open, find and slice off the floor a scan stood on, undo any of it,
-and save a 3MF, an STL and a PDF report. It reads GLB as well, and it has no slice test. `browser/tests/referee.py` breaks shapes on purpose, lets the browser
-engine clean them, and checks the files with lib3mf, manifold3d and the Python engine below. Reducing triangles uses
-[meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), in `browser/vendor/`.
+You can click single holes to close them or leave them open, click loose pieces to remove them, slice off the ground a
+scan stood on, measure between two points, undo any of it, and save a 3MF, an STL and a PDF report. It reads GLB as well,
+and it has no slice test. Reducing triangles uses [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), in
+`browser/vendor/`.
+
+### Tested on real scans
+
+`browser/tests/real/` runs the engine on 36 openly licensed scans that other people made, and records what happened,
+failures included: [RESULTS.md](browser/tests/real/RESULTS.md). The scans aren't in this repository.
+
+```bash
+cd browser
+node tests/real/fetch.mjs                           # downloads the scans (about 700 MB) and checks each one
+node tests/real/bench.mjs all results.json out      # repairs each one twice; about five minutes
+node tests/real/report.mjs results.json --check     # says if anything got worse; without --check, rewrites RESULTS.md
+python tests/real/judge.py results.json out         # outside libraries check the files and slice them
+```
+
+`browser/tests/referee.py` breaks simple shapes on purpose instead, and checks the results with lib3mf, manifold3d and
+the Python engine below.
 
 `browser/art/` holds the logo and pictures. The two stone heads on the home page are illustrations; the vase is a real repair,
 done by the page while you look at it. The typeface is [DM Sans](https://github.com/googlefonts/dm-fonts) (SIL Open Font License).

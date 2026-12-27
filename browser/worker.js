@@ -1,7 +1,7 @@
 // Runs the engine off the page's main thread, so the page never freezes.
-import { clean, inspect, prepare } from './engine/clean.js';
+import { clean, guess, inspect, prepare } from './engine/clean.js';
 import { findFloor, turnUp } from './engine/cut.js';
-import { bounds, firstFaces, measure } from './engine/mesh.js';
+import { bounds, firstFaces, measure, shells } from './engine/mesh.js';
 import { ReadError, UNITS, read } from './engine/read.js';
 import { partTwins, shareCorners } from './engine/repair.js';
 import { MeshoptSimplifier } from './vendor/meshopt_simplifier.js';
@@ -13,13 +13,6 @@ let last = null; // the finished mesh
 async function simplify(v, f, target) {
   await MeshoptSimplifier.ready;
   return MeshoptSimplifier.simplify(f, Float32Array.from(v), 3, 3 * target, 1)[0];
-}
-
-/** Phones often measure in meters and don't say so. A 0.2 mm model is really 0.2 m. */
-function guess(size) {
-  const longest = Math.max(...size);
-  if (longest >= 3 && longest <= 2000) return 'mm';
-  return ['m', 'in', 'cm', 'um'].find((u) => { const x = longest * { m: 1000, in: 25.4, cm: 10, um: 0.001 }[u]; return x >= 10 && x <= 600; }) || 'mm';
 }
 
 /** Puts the triangles we made up after the ones that came from the scan. */
@@ -39,6 +32,21 @@ function sort(before, after) {
   return { f: Uint32Array.from([real, made].flatMap((x) => x)), made: real.length / 3 };
 }
 
+/** The separate pieces, largest first: how long each is and one of its points. */
+function pieces(v, f) {
+  const parts = shells(f, v.length / 3);
+  const all = Array.from(parts.size, (triangles) => ({ triangles, first: Infinity, lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] }));
+  for (let h = 0; h < f.length; h++) {
+    const p = all[parts.of[(h / 3) | 0]];
+    if (f[h] < p.first) p.first = f[h]; // the lowest numbers are the scan's own points
+    for (let k = 0; k < 3; k++) { const x = v[3 * f[h] + k]; if (x < p.lo[k]) p.lo[k] = x; if (x > p.hi[k]) p.hi[k] = x; }
+  }
+  const order = all.map((_, i) => i).sort((a, b) => all[b].triangles - all[a].triangles);
+  const rank = [];
+  order.forEach((i, k) => { rank[i] = k; });
+  return { of: parts.of.map((i) => rank[i]), pieces: order.map((i) => ({ span: Math.hypot(...all[i].hi.map((x, k) => x - all[i].lo[k])), at: [0, 1, 2].map((k) => v[3 * all[i].first + k]) })) };
+}
+
 const show = (mesh, m, extra = {}) => ({ v: Float32Array.from(mesh.v), f: Uint32Array.from(mesh.f), made: mesh.f.length / 3, rims: m.rims, low: m.low, size: m.size, ...extra });
 const light = ({ rims, ...m }) => m;
 
@@ -53,12 +61,14 @@ onmessage = async ({ data }) => {
       const unit = file.unit || guess(file.size);
       const mesh = prepare(file, unit);
       const m = inspect(mesh);
+      const real = prepare(file, 'mm'); // as the file has it, whatever the unit turns out to be
+      file.floor = findFloor(real.v, real.f, m.rims.map((x) => x / UNITS[unit]));
       const picture = show(mesh, m);
-      postMessage({ job, opened: { size: file.size, unit, told: Boolean(file.unit), notes: file.notes, before: light(m), picture } }, [picture.v.buffer, picture.f.buffer]);
+      postMessage({ job, opened: { size: file.size, unit, told: Boolean(file.unit), notes: file.notes, before: light(m), ground: Boolean(file.floor?.sure), picture } }, [picture.v.buffer, picture.f.buffer]);
       return;
     }
     if (data.floor) {
-      const found = findFloor(file.v, file.f);
+      const found = file.floor;
       const low = found && bounds(turnUp(file.v, found.up), file.f).lo[2];
       postMessage({ job, floor: found && { up: found.up, cut: (found.height - low) * UNITS[data.unit] } });
       return;
@@ -81,7 +91,9 @@ onmessage = async ({ data }) => {
     const order = reduced ? { whole: true } : sort(r.scan, r.mesh);
     const one = show(before, r.before);
     const two = show(r.mesh, r.after, order);
-    postMessage({ job, cleaned: { ...r, before: light(r.before), after: light(r.after), mesh: undefined, scan: undefined, pictures: [one, two], painted: !reduced } }, [one.v.buffer, one.f.buffer, two.v.buffer, two.f.buffer, r.bytes.buffer]);
+    const parts = pieces(r.mesh.v, two.f);
+    two.of = parts.of;
+    postMessage({ job, cleaned: { ...r, before: light(r.before), after: light(r.after), mesh: undefined, scan: undefined, pictures: [one, two], pieces: parts.pieces, painted: !reduced } }, [one.v.buffer, one.f.buffer, two.v.buffer, two.f.buffer, two.of.buffer, r.bytes.buffer]);
   } catch (e) {
     if (e instanceof ReadError) postMessage({ job, error: e.message });
     else postMessage({ job, error: `Something went wrong: ${e.message}`, unexpected: e.stack });

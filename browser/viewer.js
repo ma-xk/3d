@@ -33,7 +33,10 @@ export class Viewer {
     this.holes = null; // every hole there was, open or closed
     this.lit = -1; // the hole that is pointed at
     this.plane = null; // where a cut would go
-    this.ontap = this.onpoint = () => {};
+    this.ontap = this.onpoint = this.onpaint = () => {};
+    this.ruler = []; // the points being measured
+    this.measuring = false;
+    this.marked = null; // a loose piece that is pointed at
     this.split = 0.5;
     this.still = false; // on the home page the wheel scrolls the page instead of zooming
     this.turn = [-0.6, 0.35];
@@ -61,7 +64,8 @@ export class Viewer {
         if (faces) make(gl.ELEMENT_ARRAY_BUFFER, faces);
         return { vao, n: faces ? faces.length : points.length / 3 };
       };
-      this.sides[side] = { solid: load(mesh.v, mesh.f), rims: load(mesh.rims), made: mesh.made * 3, whole: mesh.whole, buffers };
+      this.sides[side] = { solid: load(mesh.v, mesh.f), rims: load(mesh.rims), made: mesh.made * 3, whole: mesh.whole, buffers, v: mesh.v, f: mesh.f, of: mesh.of };
+      if (side === 'after') this.mark(-1);
       this.low = mesh.low;
       this.size = mesh.size;
     }
@@ -141,6 +145,71 @@ export class Viewer {
     return best;
   }
 
+  /** What is under this point of the canvas: where on the surface, and which piece. */
+  hit(x, y) {
+    const [w, h] = [this.canvas.clientWidth, this.canvas.clientHeight];
+    const side = this.sides[this.sides.after && x >= this.split * w ? 'after' : 'before'];
+    if (!side || !this.size) return null;
+    const { eye, right, up, back, f: zoom } = this.camera(w / h);
+    const [a, b] = [((2 * x) / w - 1) * (w / h) / zoom, (1 - (2 * y) / h) / zoom];
+    const d = [0, 1, 2].map((k) => right[k] * a + up[k] * b - back[k]);
+    const { v, f } = side;
+    let [near, at] = [Infinity, -1];
+    for (let t = 0; t < f.length; t += 3) { // Möller and Trumbore's test
+      const [i, j, k] = [3 * f[t], 3 * f[t + 1], 3 * f[t + 2]];
+      const ax = v[i], ay = v[i + 1], az = v[i + 2];
+      const ex = v[j] - ax, ey = v[j + 1] - ay, ez = v[j + 2] - az;
+      const gx = v[k] - ax, gy = v[k + 1] - ay, gz = v[k + 2] - az;
+      const px = d[1] * gz - d[2] * gy, py = d[2] * gx - d[0] * gz, pz = d[0] * gy - d[1] * gx;
+      const det = ex * px + ey * py + ez * pz;
+      if (det === 0) continue;
+      const sx = eye[0] - ax, sy = eye[1] - ay, sz = eye[2] - az;
+      const p = (sx * px + sy * py + sz * pz) / det;
+      if (p < 0 || p > 1) continue;
+      const qx = sy * ez - sz * ey, qy = sz * ex - sx * ez, qz = sx * ey - sy * ex;
+      const q = (d[0] * qx + d[1] * qy + d[2] * qz) / det;
+      if (q < 0 || p + q > 1) continue;
+      const s = (gx * qx + gy * qy + gz * qz) / det;
+      if (s > 0 && s < near) { near = s; at = t / 3; }
+    }
+    return at < 0 ? null : { point: eye.map((x, k) => x + near * d[k]), piece: side.of ? side.of[at] : -1 };
+  }
+
+  /** Where a point of the model is on the canvas. */
+  spot(p) {
+    const [w, h] = [this.canvas.clientWidth, this.canvas.clientHeight];
+    const { view: m } = this.camera(w / h);
+    const [x, y, , s] = [0, 1, 2, 3].map((r) => m[r] * p[0] + m[r + 4] * p[1] + m[r + 8] * p[2] + m[r + 12]);
+    return [((x / s + 1) / 2) * w, ((1 - y / s) / 2) * h];
+  }
+
+  /** Lights up one loose piece, or none. */
+  mark(piece) {
+    const { gl } = this;
+    const side = this.sides.after;
+    if (this.marked?.piece === piece || (!this.marked && piece < 0)) return;
+    if (this.marked) { gl.deleteVertexArray(this.marked.vao); this.marked.buffers.forEach((b) => gl.deleteBuffer(b)); }
+    this.marked = null;
+    if (piece >= 0 && side?.of) {
+      const { v, f, of } = side;
+      const at = [];
+      for (let t = 0; t < of.length; t++) if (of[t] === piece) for (let k = 0; k < 3; k++) { const a = 3 * f[3 * t + k]; at.push(v[a], v[a + 1], v[a + 2]); }
+      this.marked = { piece, ...this.points(new Float32Array(at)) };
+    }
+    this.draw();
+  }
+
+  points(data) {
+    const { gl } = this;
+    const [vao, b] = [gl.createVertexArray(), gl.createBuffer()];
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    return { vao, buffers: [b], n: data.length / 3 };
+  }
+
   /** Turns to face a hole. */
   face(i) {
     const { center, facing, span } = this.holes.list[i];
@@ -159,11 +228,11 @@ export class Viewer {
   /** A picture of one side, as a JPEG. */
   async shot(side, w, h) {
     const { canvas } = this;
-    const keep = [this.lit, this.plane];
-    [this.lit, this.plane] = [-1, null];
+    const keep = [this.lit, this.plane, this.ruler, this.marked];
+    [this.lit, this.plane, this.ruler, this.marked] = [-1, null, [], null];
     this.paint([w, h], side);
     const out = new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.92)); // takes the picture now, and packs it later
-    [this.lit, this.plane] = keep;
+    [this.lit, this.plane, this.ruler, this.marked] = keep;
     this.paint();
     return { bytes: new Uint8Array(await (await out).arrayBuffer()), w, h };
   }
@@ -181,7 +250,7 @@ export class Viewer {
     for (const x of ['pointerup', 'pointercancel']) c.addEventListener(x, (e) => {
       down.delete(e.pointerId);
       apart = 0;
-      if (x === 'pointerup' && tap && !this.still && e.timeStamp - tap.at < 600 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 6) { const i = this.holeAt(...spot(e), e.pointerType === 'mouse' ? 5 : 16); if (i >= 0) this.ontap(i); }
+      if (x === 'pointerup' && tap && !this.still && e.timeStamp - tap.at < 600 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 6) { const at = spot(e); this.ontap(this.measuring ? -1 : this.holeAt(...at, e.pointerType === 'mouse' ? 5 : 16), ...at); }
       tap = null;
     });
     c.addEventListener('pointerleave', () => { point = null; this.onpoint(-1); });
@@ -190,7 +259,7 @@ export class Viewer {
       const was = down.get(e.pointerId);
       if (!was) {
         if (e.pointerType !== 'mouse' || this.still) return;
-        if (!point) requestAnimationFrame(() => { if (!point || down.size) { point = null; return; } const [x, y] = point; point = null; this.onpoint(this.holeAt(x, y, 5), x, y); });
+        if (!point) requestAnimationFrame(() => { if (!point || down.size) { point = null; return; } const [x, y] = point; point = null; this.onpoint(this.measuring ? -1 : this.holeAt(x, y, 5), x, y); });
         point = spot(e);
         return;
       }
@@ -266,6 +335,15 @@ export class Viewer {
       gl.drawArrays(gl.TRIANGLES, ...this.holes.spans[this.lit]);
       gl.enable(gl.DEPTH_TEST);
     }
+    if (this.marked) {
+      gl.disable(gl.DEPTH_TEST);
+      gl.uniform1f(this.at.flat_, 1);
+      gl.uniform3f(this.at.color, 0.77, 0.07, 0.23);
+      gl.uniform1f(this.at.alpha, 0.5);
+      gl.bindVertexArray(this.marked.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, this.marked.n);
+      gl.enable(gl.DEPTH_TEST);
+    }
     if (this.plane) {
       const { z, low, size: s } = this.plane;
       const pad = 0.12 * Math.max(s[0], s[1]);
@@ -282,6 +360,7 @@ export class Viewer {
       gl.drawArrays(gl.LINE_LOOP, 0, 4);
     }
     gl.disable(gl.BLEND);
+    if (!size) this.onpaint();
   }
 
   camera(wide) {
@@ -304,6 +383,6 @@ export class Viewer {
     const view = new Float32Array(16);
     for (let k = 0; k < 3; k++) { view[4 * k] = right[k] * f / wide; view[4 * k + 1] = up[k] * f; view[4 * k + 2] = back[k] * p; view[4 * k + 3] = -back[k]; }
     view.set([row(right) * f / wide, row(up) * f, row(back) * p + q, -row(back)], 12);
-    return { eye, view };
+    return { eye, view, right, up, back, f };
   }
 }

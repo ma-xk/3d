@@ -1,0 +1,434 @@
+{
+ "3348342 all": {
+  "grade": 1,
+  "crossings": 581,
+  "lost": 0.00014087091661954307,
+  "stl": true
+ },
+ "3348342 small": {
+  "grade": 1,
+  "crossings": 205,
+  "lost": 0.00015980782832294199,
+  "stl": true
+ },
+ "3895217 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.1501293850811044e-8,
+  "stl": true
+ },
+ "3895217 small": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.1501293850811044e-8,
+  "stl": true
+ },
+ "4704327 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 6.39168502147168e-9,
+  "stl": true
+ },
+ "4704327 small": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 6.39168502147168e-9,
+  "stl": true
+ },
+ "5101827 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.3621420839231492e-8,
+  "stl": true
+ },
+ "5101827 small": {
+  "grade": 1,
+  "crossings": 0,
+  "lost": 1.3620146397315906e-8,
+  "stl": true
+ },
+ "5101908 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 2.435513433712313e-8,
+  "stl": true
+ },
+ "5101908 small": {
+  "grade": 1,
+  "crossings": 0,
+  "lost": 2.435513433712313e-8,
+  "stl": true
+ },
+ "5101937 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.838297462753359e-8,
+  "stl": true
+ },
+ "5101937 small": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.838297462753359e-8,
+  "stl": true
+ },
+ "5102757 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 2.0995422902295676e-8,
+  "stl": true
+ },
+ "5102757 small": {
+  "grade": 1,
+  "crossings": 0,
+  "lost": 2.0995422902295676e-8,
+  "stl": true
+ },
+ "5102772 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.6218296707746385e-8,
+  "stl": true
+ },
+ "5102772 small": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.6218296707746385e-8,
+  "stl": true
+ },
+ "10216162 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 5.849013009518731e-8,
+  "stl": true
+ },
+ "10216162 small": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 5.849013009518731e-8,
+  "stl": true
+ },
+ "10220039 all": {
+  "grade": 2,
+  "crossings": 803,
+  "lost": 2.0087346869890695e-8,
+  "stl": true
+ },
+ "10220039 small": {
+  "grade": 2,
+  "crossings": 803,
+  "lost": 2.0087346869890695e-8,
+  "stl": true
+ },
+ "10238001 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.9142845290302135e-8,
+  "stl": true
+ },
+ "10238001 small": {
+  "grade": 1,
+  "crossings": 3,
+  "lost": 1.8645455136253712e-8,
+  "stl": true
+ },
+ "10244402 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 0.00015145553726897903,
+  "stl": true
+ },
+ "10244402 small": {
+  "grade": 2,
+  "crossings": 30,
+  "lost": 7.131745533140325e-8,
+  "stl": true
+ },
+ "10265184 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.6215693839217003e-8,
+  "stl": true
+ },
+ "10265184 small": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.6215693839217003e-8,
+  "stl": true
+ },
+ "10268204 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 5.414390492770303e-8,
+  "stl": true
+ },
+ "10268204 small": {
+  "grade": 1,
+  "crossings": 0,
+  "lost": 5.414390492770303e-8,
+  "stl": true
+ },
+ "10289386 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 6.949999473546915e-8,
+  "stl": true
+ },
+ "10289386 small": {
+  "grade": 1,
+  "crossings": 0,
+  "lost": 6.949999473546915e-8,
+  "stl": true
+ },
+ "10290861 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.07838135981476e-8,
+  "stl": true
+ },
+ "10290861 small": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.07838135981476e-8,
+  "stl": true
+ },
+ "10293317 all": {
+  "grade": 2,
+  "crossings": 363,
+  "lost": 3.5892864418905424e-8,
+  "stl": true
+ },
+ "10293317 small": {
+  "grade": 2,
+  "crossings": 363,
+  "lost": 3.5892864418905424e-8,
+  "stl": true
+ },
+ "10298579 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 2.392569957120031e-8,
+  "stl": true
+ },
+ "10298579 small": {
+  "grade": 1,
+  "crossings": 11,
+  "lost": 2.2819298942605732e-8,
+  "stl": true
+ },
+ "10300486 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 4.748796370645059e-7,
+  "stl": true
+ },
+ "10300486 small": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 4.748796370645059e-7,
+  "stl": true
+ },
+ "10309203 all": {
+  "grade": 1,
+  "crossings": 12361,
+  "lost": 1.8578388747734366e-8,
+  "stl": true
+ },
+ "10309203 small": {
+  "grade": 1,
+  "crossings": 3068,
+  "lost": 1.8578388747734366e-8,
+  "stl": true
+ },
+ "10313946 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.1569664010485482e-7,
+  "stl": true
+ },
+ "10313946 small": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.1569664010485482e-7,
+  "stl": true
+ },
+ "10314559 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 0.000012089817992646312,
+  "stl": true
+ },
+ "10314559 small": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 0.000012089817992646312,
+  "stl": true
+ },
+ "10318008 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 4.5940864756524437e-8,
+  "stl": true
+ },
+ "10318008 small": {
+  "grade": 1,
+  "crossings": 0,
+  "lost": 4.2649097579810346e-8,
+  "stl": true
+ },
+ "10323716 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.2147595145435429e-8,
+  "stl": true
+ },
+ "10323716 small": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.2147595145435429e-8,
+  "stl": true
+ },
+ "10325967 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.678722311570107e-8,
+  "stl": true
+ },
+ "10325967 small": {
+  "grade": 1,
+  "crossings": 0,
+  "lost": 1.678722311570107e-8,
+  "stl": true
+ },
+ "10328988 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.6914319902232613e-8,
+  "stl": true
+ },
+ "10328988 small": {
+  "grade": 1,
+  "crossings": 0,
+  "lost": 1.6914319902232613e-8,
+  "stl": true
+ },
+ "10332161 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 3.122373284208665e-8,
+  "stl": true
+ },
+ "10332161 small": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 3.122373284208665e-8,
+  "stl": true
+ },
+ "10340781 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 2.7942175585053124e-8,
+  "stl": true
+ },
+ "10340781 small": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 2.7942175585053124e-8,
+  "stl": true
+ },
+ "10341907 all": {
+  "grade": 2,
+  "crossings": 3,
+  "lost": 1.4985876704331819e-7,
+  "stl": true
+ },
+ "10341907 small": {
+  "grade": 2,
+  "crossings": 3,
+  "lost": 1.4985876704331819e-7,
+  "stl": true
+ },
+ "10349861 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.996924284216236e-8,
+  "stl": true
+ },
+ "10349861 small": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.996924284216236e-8,
+  "stl": true
+ },
+ "10355421 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.6856103666835203e-8,
+  "stl": true
+ },
+ "10355421 small": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 1.6856103666835203e-8,
+  "stl": true
+ },
+ "10366019 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 5.3495496150908974e-8,
+  "stl": true
+ },
+ "10366019 small": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 5.3495496150908974e-8,
+  "stl": true
+ },
+ "10367958 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 0.0012540316172613547,
+  "stl": true
+ },
+ "10367958 small": {
+  "grade": 1,
+  "crossings": 599,
+  "lost": 1.1716480001634818e-8,
+  "stl": true
+ },
+ "10379837 all": {
+  "grade": 1,
+  "crossings": 36499,
+  "lost": 0.018906145582400502,
+  "stl": true
+ },
+ "10379837 small": {
+  "grade": 1,
+  "crossings": 2619,
+  "lost": 0.02263022067767918,
+  "stl": true
+ },
+ "10381471 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 4.1015451948807366e-8,
+  "stl": true
+ },
+ "10381471 small": {
+  "grade": 1,
+  "crossings": 0,
+  "lost": 4.1015451948807366e-8,
+  "stl": true
+ },
+ "10382983 all": {
+  "grade": 2,
+  "crossings": 0,
+  "lost": 0.00850280663948992,
+  "stl": true
+ },
+ "10382983 small": {
+  "grade": 1,
+  "crossings": 899,
+  "lost": 1.7689209908701926e-8,
+  "stl": true
+ }
+}

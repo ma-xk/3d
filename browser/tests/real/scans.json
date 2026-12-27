@@ -1,0 +1,536 @@
+[
+ {
+  "id": "10325967",
+  "title": "T-34 Plastic Model (Raw Scan)",
+  "by": "kryik1023",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10325967",
+  "set": "tune",
+  "file": {
+   "name": "5090252558c04d5ba8a29972ac059560.glb",
+   "url": "https://zenodo.org/api/records/10325967/files/5090252558c04d5ba8a29972ac059560.glb/content",
+   "bytes": 35036268,
+   "md5": "a1a9a11db322082d1b1d826fba324630"
+  }
+ },
+ {
+  "id": "5102772",
+  "title": "PT-PC-BAPD-9041833, Athenian black-figure tripod pyxis, Amasis Painter",
+  "by": "Moitinho de Almeida, Vera",
+  "license": "cc-by-sa-4.0",
+  "page": "https://zenodo.org/records/5102772",
+  "set": "held",
+  "file": {
+   "name": "PT-PC-BAPD-9041833_3D01.ply",
+   "url": "https://zenodo.org/api/records/5102772/files/PT-PC-BAPD-9041833_3D01.ply/content",
+   "bytes": 20328326,
+   "md5": "ae0ebb97388a88e1f78c8ba4830207d9"
+  },
+  "filled": {
+   "name": "PT-PC-BAPD-9041833_3D01-holesFilled.ply",
+   "url": "https://zenodo.org/api/records/5102772/files/PT-PC-BAPD-9041833_3D01-holesFilled.ply/content",
+   "bytes": 20354075,
+   "md5": "0183d526aef31a441178d01d70ec2812"
+  }
+ },
+ {
+  "id": "5101937",
+  "title": "MHNC-UP-020053, Attic black-figure shoulder lekythos, Group of Vatican G 52",
+  "by": "Moitinho de Almeida, Vera",
+  "license": "cc-by-sa-4.0",
+  "page": "https://zenodo.org/records/5101937",
+  "set": "tune",
+  "file": {
+   "name": "MHNC-UP-020053_3D01.ply",
+   "url": "https://zenodo.org/api/records/5101937/files/MHNC-UP-020053_3D01.ply/content",
+   "bytes": 7555416,
+   "md5": "50000b6ce46735e1b676d9b879d2075c"
+  },
+  "filled": {
+   "name": "MHNC-UP-020053_3D01-holesFilled.ply",
+   "url": "https://zenodo.org/api/records/5101937/files/MHNC-UP-020053_3D01-holesFilled.ply/content",
+   "bytes": 7628324,
+   "md5": "3e96053837e86c08a233ff60f97a8087"
+  }
+ },
+ {
+  "id": "10220039",
+  "title": "Raw Scan",
+  "by": "silasmerlin",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10220039",
+  "set": "held",
+  "file": {
+   "name": "d8d3677ab18d43fdb095704a826cbc61.glb",
+   "url": "https://zenodo.org/api/records/10220039/files/d8d3677ab18d43fdb095704a826cbc61.glb/content",
+   "bytes": 43547060,
+   "md5": "815b8360ac818e96dd23a87d0432273a"
+  }
+ },
+ {
+  "id": "10332161",
+  "title": "Frans Andreis Statue",
+  "by": "ahmetguner",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10332161",
+  "set": "tune",
+  "file": {
+   "name": "867f495f690d4bc99819f76bf58d42e7.glb",
+   "url": "https://zenodo.org/api/records/10332161/files/867f495f690d4bc99819f76bf58d42e7.glb/content",
+   "bytes": 18343868,
+   "md5": "aed1f56b571899da4a08f518977344ea"
+  }
+ },
+ {
+  "id": "10328988",
+  "title": "Concrete hatch (raw scan)",
+  "by": "dimanikonov",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10328988",
+  "set": "held",
+  "file": {
+   "name": "879cdbeb562a4c3090fb327b3cf87ce3.glb",
+   "url": "https://zenodo.org/api/records/10328988/files/879cdbeb562a4c3090fb327b3cf87ce3.glb/content",
+   "bytes": 6186560,
+   "md5": "1d3bf2feae5214e86cac3eedc07b92d3"
+  }
+ },
+ {
+  "id": "10349861",
+  "title": "Mythical Beast - Artec 3D Scan",
+  "by": "cimtech",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10349861",
+  "set": "tune",
+  "file": {
+   "name": "d40ac67cbfb0419b8e6c5cf08126091b.glb",
+   "url": "https://zenodo.org/api/records/10349861/files/d40ac67cbfb0419b8e6c5cf08126091b.glb/content",
+   "bytes": 9593564,
+   "md5": "403ee0e09f7b6469763adadc687ce9b6"
+  }
+ },
+ {
+  "id": "10293317",
+  "title": "Milk Can (Raw Scan)",
+  "by": "zmartin618",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10293317",
+  "set": "held",
+  "file": {
+   "name": "b29b378e04ee4da7b91158062b11becd.glb",
+   "url": "https://zenodo.org/api/records/10293317/files/b29b378e04ee4da7b91158062b11becd.glb/content",
+   "bytes": 3715564,
+   "md5": "64838bb49fa812ce1f92adc99ba16aba"
+  }
+ },
+ {
+  "id": "10379837",
+  "title": "Old jet engines (iPhone Lidar)",
+  "by": "tosolini",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10379837",
+  "set": "tune",
+  "file": {
+   "name": "9780d3c1303741e48cd7ecdf3e3daf0a.glb",
+   "url": "https://zenodo.org/api/records/10379837/files/9780d3c1303741e48cd7ecdf3e3daf0a.glb/content",
+   "bytes": 25431288,
+   "md5": "b5c5324eafe5f415dd1f1eda09b9f3a5"
+  }
+ },
+ {
+  "id": "10367958",
+  "title": "Photogrammetry of a Doll",
+  "by": "leobarbaroGS",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10367958",
+  "set": "held",
+  "file": {
+   "name": "f0cfc3082f484595b9ec9eb3be182daa.glb",
+   "url": "https://zenodo.org/api/records/10367958/files/f0cfc3082f484595b9ec9eb3be182daa.glb/content",
+   "bytes": 4257820,
+   "md5": "b7808335e0851d9360dbb065ea1b5642"
+  }
+ },
+ {
+  "id": "10340781",
+  "title": "Lublin brick photogrammetry",
+  "by": "PilotPirx",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10340781",
+  "set": "tune",
+  "file": {
+   "name": "2d6c47c232bf4eba91dc95631f43c9b4.glb",
+   "url": "https://zenodo.org/api/records/10340781/files/2d6c47c232bf4eba91dc95631f43c9b4.glb/content",
+   "bytes": 7946128,
+   "md5": "5fdc4a8e17e4a4821ee0d0a467390dd9"
+  }
+ },
+ {
+  "id": "3348342",
+  "title": "Small Panel PLY",
+  "by": "Gurpreet Singh",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/3348342",
+  "set": "held",
+  "file": {
+   "name": "Small_Lamb_Of_God_North_Ruthwell_Cross.ply",
+   "url": "https://zenodo.org/api/records/3348342/files/Small_Lamb_Of_God_North_Ruthwell_Cross.ply/content",
+   "bytes": 893893,
+   "md5": "faa82f31859e5236ebdbe929caa4349a"
+  }
+ },
+ {
+  "id": "10290861",
+  "title": "Ancestral Pueblo Pottery Sherd",
+  "by": "rollins_archaeology",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10290861",
+  "set": "tune",
+  "file": {
+   "name": "f8617c34d8e74f4fa91853b1f347f8cc.glb",
+   "url": "https://zenodo.org/api/records/10290861/files/f8617c34d8e74f4fa91853b1f347f8cc.glb/content",
+   "bytes": 308548,
+   "md5": "03271555225d4bb1d7f7369240025dbf"
+  }
+ },
+ {
+  "id": "10289386",
+  "title": "Photogrammetry test and mesh : Ammonoidea",
+  "by": "arnaudp",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10289386",
+  "set": "held",
+  "file": {
+   "name": "0c12545341d3412ea44f0a7358cf41ab.glb",
+   "url": "https://zenodo.org/api/records/10289386/files/0c12545341d3412ea44f0a7358cf41ab.glb/content",
+   "bytes": 1015484,
+   "md5": "231d17d61ee5e6b471acd541f277ad04"
+  }
+ },
+ {
+  "id": "10323716",
+  "title": "EinScan-S Shell 3D Scan",
+  "by": "weareprintlab",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10323716",
+  "set": "tune",
+  "file": {
+   "name": "de58620106114ff3bd80dfdc8031e238.glb",
+   "url": "https://zenodo.org/api/records/10323716/files/de58620106114ff3bd80dfdc8031e238.glb/content",
+   "bytes": 15890260,
+   "md5": "1e8c097013de2db935462db2c5f783c5"
+  }
+ },
+ {
+  "id": "3895217",
+  "title": "Data and code to perform the\"Target deformation\" workflow in R: virtual reconstruction of the Equus stenonis holotype skulll",
+  "by": "Omar Cirilli, Marina Melchionna, Carmela Serio and others",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/3895217",
+  "set": "held",
+  "file": {
+   "name": "IGF560R.ply",
+   "url": "https://zenodo.org/api/records/3895217/files/IGF560R.ply/content",
+   "bytes": 19412049,
+   "md5": "5a257de61eb39dd3700d7b57bb07a928"
+  }
+ },
+ {
+  "id": "10265184",
+  "title": "Horseshoe",
+  "by": "arkify",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10265184",
+  "set": "tune",
+  "file": {
+   "name": "70018e7feba649caac24eb3682326c04.glb",
+   "url": "https://zenodo.org/api/records/10265184/files/70018e7feba649caac24eb3682326c04.glb/content",
+   "bytes": 3114924,
+   "md5": "f0ff5214d97dbd240327a5bee09af6f4"
+  }
+ },
+ {
+  "id": "5101827",
+  "title": "MDDS-2017-0299, Attic red-figure trefoil oinochoe, Class N, The Cook Class",
+  "by": "Moitinho de Almeida, Vera",
+  "license": "cc-by-sa-4.0",
+  "page": "https://zenodo.org/records/5101827",
+  "set": "held",
+  "file": {
+   "name": "MDDS-2017-0299_3D01.ply",
+   "url": "https://zenodo.org/api/records/5101827/files/MDDS-2017-0299_3D01.ply/content",
+   "bytes": 8440904,
+   "md5": "931bf0dfe1b95e4e7504bbcc6011fb7e"
+  },
+  "filled": {
+   "name": "MDDS-2017-0299_3D01-holesFilled.ply",
+   "url": "https://zenodo.org/api/records/5101827/files/MDDS-2017-0299_3D01-holesFilled.ply/content",
+   "bytes": 8529355,
+   "md5": "bfa02d2bb975177c99eddf76e34e0093"
+  }
+ },
+ {
+  "id": "10268204",
+  "title": "Stone Egg 3D Scan",
+  "by": "marwansameh",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10268204",
+  "set": "tune",
+  "file": {
+   "name": "48507e00b73f486f8b7ebdf61bf4fbfc.glb",
+   "url": "https://zenodo.org/api/records/10268204/files/48507e00b73f486f8b7ebdf61bf4fbfc.glb/content",
+   "bytes": 5172864,
+   "md5": "0662da0bed6b6c759ca47eae171b8b17"
+  }
+ },
+ {
+  "id": "10298579",
+  "title": "Odd Fellow's grave - raw scan",
+  "by": "SquamousIndustries",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10298579",
+  "set": "held",
+  "file": {
+   "name": "2f30936e9caa49df8653dc6e50d38409.glb",
+   "url": "https://zenodo.org/api/records/10298579/files/2f30936e9caa49df8653dc6e50d38409.glb/content",
+   "bytes": 7704264,
+   "md5": "4ea435857ff26ebf94b52ce98b9e9343"
+  }
+ },
+ {
+  "id": "10216162",
+  "title": "Curled Rat netsuke, test scan",
+  "by": "artsmia",
+  "license": "cc-zero",
+  "page": "https://zenodo.org/records/10216162",
+  "set": "tune",
+  "file": {
+   "name": "761a0f3150b042e8904ec63b54abd0f0.glb",
+   "url": "https://zenodo.org/api/records/10216162/files/761a0f3150b042e8904ec63b54abd0f0.glb/content",
+   "bytes": 2287020,
+   "md5": "2889dda4d7ef84e0dce3f49010511720"
+  }
+ },
+ {
+  "id": "5102757",
+  "title": "PT-PC-Athens-1814, Attic white ground lekythos, Sappho Painter",
+  "by": "Moitinho de Almeida, Vera",
+  "license": "cc-by-sa-4.0",
+  "page": "https://zenodo.org/records/5102757",
+  "set": "held",
+  "file": {
+   "name": "PT-PC-Athens-1814_3D01.ply",
+   "url": "https://zenodo.org/api/records/5102757/files/PT-PC-Athens-1814_3D01.ply/content",
+   "bytes": 4504193,
+   "md5": "8fda5a5ce78bd2bbf32154e238bd1be1"
+  },
+  "filled": {
+   "name": "PT-PC-Athens-1814_3D01-holesFilled.ply",
+   "url": "https://zenodo.org/api/records/5102757/files/PT-PC-Athens-1814_3D01-holesFilled.ply/content",
+   "bytes": 4621306,
+   "md5": "1cb351497c2ac62d5f3638463cf2b443"
+  }
+ },
+ {
+  "id": "5101908",
+  "title": "MHNC-UP-020052, Corinthian globular aryballos",
+  "by": "Moitinho de Almeida, Vera",
+  "license": "cc-by-sa-4.0",
+  "page": "https://zenodo.org/records/5101908",
+  "set": "tune",
+  "file": {
+   "name": "MHNC-UP-020052_3D01.ply",
+   "url": "https://zenodo.org/api/records/5101908/files/MHNC-UP-020052_3D01.ply/content",
+   "bytes": 3445056,
+   "md5": "d69dd064ba0e19a79bf6bac2bf57da75"
+  },
+  "filled": {
+   "name": "MHNC-UP-020052_3D01-holesFilled.ply",
+   "url": "https://zenodo.org/api/records/5101908/files/MHNC-UP-020052_3D01-holesFilled.ply/content",
+   "bytes": 3473728,
+   "md5": "3d87f6e42e58373ee3881601028f86b3"
+  }
+ },
+ {
+  "id": "10313946",
+  "title": "Astronaut 3D Print - Einscan SP",
+  "by": "Clever_Creations",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10313946",
+  "set": "held",
+  "file": {
+   "name": "739372bf5b114c16ab4272aa3968544c.glb",
+   "url": "https://zenodo.org/api/records/10313946/files/739372bf5b114c16ab4272aa3968544c.glb/content",
+   "bytes": 72275988,
+   "md5": "f1757cb7f1799aabb694ead5dd9c9ad6"
+  }
+ },
+ {
+  "id": "4704327",
+  "title": "Canis (Xenocyon) lycaonoides from Dmanisi",
+  "by": "Saverio Bartolini Lucenti, Joan Madurell-Malapeira, Bienvenido Martínez-Navarro and others",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/4704327",
+  "set": "tune",
+  "file": {
+   "name": "6327a_stl.stl",
+   "url": "https://zenodo.org/api/records/4704327/files/6327a_stl.stl/content",
+   "bytes": 10000084,
+   "md5": "e8327aaf85532da42402ed37d7a3d65c"
+  }
+ },
+ {
+  "id": "10238001",
+  "title": "1850's Gold Rush Tent/Shop (Raw Scan)",
+  "by": "craggle",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10238001",
+  "set": "held",
+  "file": {
+   "name": "81402d94d8424d01b67a2e65abba2331.glb",
+   "url": "https://zenodo.org/api/records/10238001/files/81402d94d8424d01b67a2e65abba2331.glb/content",
+   "bytes": 9901584,
+   "md5": "053aa49759f0d4e444fc909bf93ecc51"
+  }
+ },
+ {
+  "id": "10244402",
+  "title": "Terracotta warrior (Eora3D laser scanner)",
+  "by": "tomgoskar",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10244402",
+  "set": "tune",
+  "file": {
+   "name": "429ab19018564a1c97afa1b9b415bbfd.glb",
+   "url": "https://zenodo.org/api/records/10244402/files/429ab19018564a1c97afa1b9b415bbfd.glb/content",
+   "bytes": 36135816,
+   "md5": "4dc5be6b22f2e60cf784f91df5fb084c"
+  }
+ },
+ {
+  "id": "10366019",
+  "title": "Free RAW Scan (eagle)",
+  "by": "mega.dimon.su3",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10366019",
+  "set": "held",
+  "file": {
+   "name": "1efaa4e5c72d48aa9321a7dd6c9ab347.glb",
+   "url": "https://zenodo.org/api/records/10366019/files/1efaa4e5c72d48aa9321a7dd6c9ab347.glb/content",
+   "bytes": 53167480,
+   "md5": "98f873b9ab95e2353029b9e27209e6bc"
+  }
+ },
+ {
+  "id": "10314559",
+  "title": "Wooden Mask Masque Man 3D Scan",
+  "by": "zdenkoroman",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10314559",
+  "set": "tune",
+  "file": {
+   "name": "5d4e97dd427f46aea5918ca0d00e6aa5.glb",
+   "url": "https://zenodo.org/api/records/10314559/files/5d4e97dd427f46aea5918ca0d00e6aa5.glb/content",
+   "bytes": 2627232,
+   "md5": "fda307ba1c24054d1ad9691d33a32870"
+  }
+ },
+ {
+  "id": "10300486",
+  "title": "Wooden Statue Of The Woman 3D Scan",
+  "by": "zdenkoroman",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10300486",
+  "set": "held",
+  "file": {
+   "name": "8491a37e86e44e8e88eed313e118674f.glb",
+   "url": "https://zenodo.org/api/records/10300486/files/8491a37e86e44e8e88eed313e118674f.glb/content",
+   "bytes": 4050120,
+   "md5": "fe96c08d5d109b9dc0303ac5b14285c0"
+  }
+ },
+ {
+  "id": "10341907",
+  "title": "Slipware Sherd",
+  "by": "fpan",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10341907",
+  "set": "tune",
+  "file": {
+   "name": "81cdf09b15a444509eb3cd5db8764c89.glb",
+   "url": "https://zenodo.org/api/records/10341907/files/81cdf09b15a444509eb3cd5db8764c89.glb/content",
+   "bytes": 89497596,
+   "md5": "0141351cf5fb9e3cdbdee90b725c045f"
+  }
+ },
+ {
+  "id": "10381471",
+  "title": "Free Chair! (Raw Scan)",
+  "by": "kryik1023",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10381471",
+  "set": "held",
+  "file": {
+   "name": "5b254c22d7ac4d448138b6290e1c2d27.glb",
+   "url": "https://zenodo.org/api/records/10381471/files/5b254c22d7ac4d448138b6290e1c2d27.glb/content",
+   "bytes": 34523232,
+   "md5": "125b8c2c5989084446ca803f2ebf7226"
+  }
+ },
+ {
+  "id": "10309203",
+  "title": "Statue Ornament Wall - RAW Scan",
+  "by": "majedhd",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10309203",
+  "set": "tune",
+  "file": {
+   "name": "29ffae46d29f466da77d14944276e9b0.glb",
+   "url": "https://zenodo.org/api/records/10309203/files/29ffae46d29f466da77d14944276e9b0.glb/content",
+   "bytes": 4820388,
+   "md5": "05eb30b00297515bb1dcde1df117b711"
+  }
+ },
+ {
+  "id": "10318008",
+  "title": "Saverjus_Cheltenham_Univ_left_door_statue",
+  "by": "saverjus",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10318008",
+  "set": "held",
+  "file": {
+   "name": "dc11a21482324892a7d9777bf9750270.glb",
+   "url": "https://zenodo.org/api/records/10318008/files/dc11a21482324892a7d9777bf9750270.glb/content",
+   "bytes": 3268304,
+   "md5": "d8f72bda050aa53423628d8649ad0537"
+  }
+ },
+ {
+  "id": "10382983",
+  "title": "Vintage Toy Car (Raw Scan)",
+  "by": "kryik1023",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10382983",
+  "set": "tune",
+  "file": {
+   "name": "6478eb423bcb4ca0b5783aa1f243f975.glb",
+   "url": "https://zenodo.org/api/records/10382983/files/6478eb423bcb4ca0b5783aa1f243f975.glb/content",
+   "bytes": 33329772,
+   "md5": "22a90b6c59e6dfa005a5939264af471f"
+  }
+ },
+ {
+  "id": "10355421",
+  "title": "Büste Knabe",
+  "by": "gussbronze",
+  "license": "cc-by-4.0",
+  "page": "https://zenodo.org/records/10355421",
+  "set": "held",
+  "file": {
+   "name": "9b22773649d24e24ae85c85bcd2d4722.glb",
+   "url": "https://zenodo.org/api/records/10355421/files/9b22773649d24e24ae85c85bcd2d4722.glb/content",
+   "bytes": 21698412,
+   "md5": "3e46a3b357d0bc13c465158c71fe09bd"
+  }
+ }
+]

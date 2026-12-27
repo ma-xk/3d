@@ -18,3 +18,6 @@ benchmarks/runs/
 .DS_Store
 .idea/
 .vscode/
+
+# Scans fetched for the real-scan benchmark
+browser/tests/real/files/

@@ -1,7 +1,7 @@
 // Closing holes. A hole is first covered with the smoothest set of triangles
 // that joins its rim, then divided until the triangles match their neighbours,
 // then relaxed like a soap film.
-import { Edges, cross, describeRim, dist, dot, len, next, prev, sub } from './mesh.js';
+import { Edges, bounds, cross, describeRim, dist, dot, len, next, prev, sub } from './mesh.js';
 import { countCrossings } from './cross.js';
 
 const LARGEST = 160; // rims longer than this are cut into shorter ones first
@@ -213,8 +213,9 @@ function film(pts, n, tris, cot) {
   }
 }
 
-/** Closes every hole that `wanted` accepts. */
-export function fillHoles(v, f, wanted) {
+/** Closes every hole that `wanted` accepts. `box` gives the walls and flat base
+ * for an open underside that no patch can cover without cutting through it. */
+export function fillHoles(v, f, wanted, box = null) {
   const nv = v.length / 3;
   const edges = new Edges(f, nv);
   const loops = rimLoops(f, edges.rims());
@@ -238,7 +239,7 @@ export function fillHoles(v, f, wanted) {
     const fine = refine(P, n, plain.map((t) => [...t]), taken);
     patches.push({ rim, ring, plain: { pts: Array.from(P), tris: plain }, fine, use: 'fine' });
   }
-  if (!patches.length) return { v, f, filled: 0, added: 0, failed, skipped, invented: 0 };
+  if (!patches.length) return { v, f, filled: 0, added: 0, failed, skipped, invented: 0, boxed: 0 };
 
   const build = () => {
     const extra = [];
@@ -264,7 +265,8 @@ export function fillHoles(v, f, wanted) {
   const cuts = (m) => {
     const only = Uint32Array.from({ length: m.f.length / 3 - f.length / 3 }, (_, i) => f.length / 3 + i);
     const found = countCrossings(m.v, m.f, { only, seconds: 8 });
-    return m.spans.map(([a, b]) => { let n = 0; if (found) for (let t = a; t < b; t++) n += found.hit[t]; return n; });
+    if (!found) return m.spans.map(() => Infinity); // out of time, so assume the worst
+    return m.spans.map(([a, b]) => { let n = 0; for (let t = a; t < b; t++) n += found.hit[t]; return n; });
   };
   // Where the smooth patch cuts through the model, keep the plain one if it cuts less.
   let mesh = build();
@@ -274,7 +276,16 @@ export function fillHoles(v, f, wanted) {
     const plain = cuts(build());
     patches.forEach((p, i) => { if (smooth[i] && plain[i] / p.plain.tris.length >= smooth[i] / p.fine.tris.length) p.use = 'fine'; });
     mesh = build();
+    const now = cuts(mesh);
+    const long = Math.max(...bounds(v, f).size);
+    const bad = box ? patches.filter((p, i) => now[i] > 10 && p.rim.span > 0.15 * long).sort((a, b) => b.rim.span - a.rim.span).slice(0, 4) : [];
+    if (bad.length) {
+      for (const p of bad) { p.was = p.use; p.box = box(v, p.ring); if (p.box) p.use = 'box'; }
+      const boxed = cuts(build());
+      patches.forEach((p, i) => { if (p.use === 'box' && boxed[i] > now[i] / 3) p.use = p.was; });
+      mesh = build();
+    }
   }
   const area = patches.reduce((s, p) => s + p[p.use].tris.reduce((q, t) => q + len(face(p[p.use].pts, ...t)) / 2, 0), 0);
-  return { v: mesh.v, f: mesh.f, filled: patches.length, added: (mesh.f.length - f.length) / 3, failed, skipped, invented: area };
+  return { v: mesh.v, f: mesh.f, filled: patches.length, added: (mesh.f.length - f.length) / 3, failed, skipped, invented: area, boxed: patches.filter((p) => p.use === 'box').length };
 }

@@ -194,6 +194,63 @@ export function flatBase(v, f, h) {
   return { v: w, f: g, added: faces.length / 3, area, open };
 }
 
+/** True if a flat loop crosses itself. */
+function knotted(P) {
+  const n = P.length;
+  const order = P.map((_, i) => i);
+  const [lo, hi] = [Math.min, Math.max].map((m) => P.map((p, i) => m(p[0], P[(i + 1) % n][0])));
+  order.sort((a, b) => lo[a] - lo[b]);
+  for (let x = 0; x < n; x++) {
+    const i = order[x];
+    const [a, b] = [P[i], P[(i + 1) % n]];
+    for (let y = x + 1; y < n && lo[order[y]] <= hi[i]; y++) {
+      const j = order[y];
+      if ((i + 1) % n === j || (j + 1) % n === i) continue;
+      const [c, d] = [P[j], P[(j + 1) % n]];
+      if (side(a, b, c) > 0 !== side(a, b, d) > 0 && side(c, d, a) > 0 !== side(c, d, b) > 0) return true;
+    }
+  }
+  return false;
+}
+
+/** Closes an open underside with walls straight down from its rim and a flat
+ * base. `ring` runs the way the new surface should. Null if that can't be done. */
+export function box(v, ring) {
+  const n = ring.length;
+  const at = (a) => [v[3 * a], v[3 * a + 1], v[3 * a + 2]];
+  const N = [0, 0, 0];
+  for (let i = 0; i < n; i++) { const [a, b] = [at(ring[i]), at(ring[(i + 1) % n])]; const c = cross(a, b); for (let k = 0; k < 3; k++) N[k] += c[k]; }
+  const l = len(N);
+  if (!l) return null;
+  const down = N.map((x) => x / l);
+  const c = cross(down, Math.abs(down[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0]);
+  const u = c.map((x) => x / len(c));
+  const w = cross(down, u);
+  const deep = (p) => dot(p, down);
+  let P = ring.map((a) => { const p = at(a); return [dot(p, u), dot(p, w)]; });
+  const wide = Math.hypot(...[0, 1].map((k) => Math.max(...P.map((p) => p[k])) - Math.min(...P.map((p) => p[k]))));
+  // A ragged rim can fold over itself. Evening it out undoes that, as long as it still covers the opening.
+  const all = P.map((_, i) => i);
+  const whole = area2(P, all);
+  for (let more = 1; knotted(P); more *= 2) {
+    for (let k = 0; k < more; k++) P = P.map((p, i) => { const [a, b] = [P[(i + n - 1) % n], P[(i + 1) % n]]; return [p[0] / 2 + (a[0] + b[0]) / 4, p[1] / 2 + (a[1] + b[1]) / 4]; });
+    if (area2(P, all) < 0.85 * whole) return null;
+  }
+  // Go below everything that hangs over the base.
+  let floor = Math.max(...ring.map((a) => deep(at(a))));
+  const [x0, x1, y0, y1] = [[0, Math.min], [0, Math.max], [1, Math.min], [1, Math.max]].map(([k, m]) => m(...P.map((p) => p[k])));
+  for (let a = 0; a < v.length / 3; a++) { const p = at(a); const d = deep(p); if (d <= floor) continue; const [x, y] = [dot(p, u), dot(p, w)]; if (x > x0 && x < x1 && y > y0 && y < y1 && within(P, all, [x, y])) floor = d; }
+  floor += 0.01 * wide;
+  const tris = ears(P, all);
+  if (!tris) return null;
+  const flat = new Float64Array(P.flatMap(([x, y]) => [0, 1, 2].map((k) => x * u[k] + y * w[k] + floor * down[k])));
+  const fine = refine(flat, n, tris, () => false, null, false);
+  const pts = [...ring.flatMap(at), ...fine.pts];
+  const out = fine.tris.map((t) => t.map((a) => a + n));
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; out.push([i, j, n + j], [i, n + j, n + i]); }
+  return { pts, tris: out };
+}
+
 function hull(pts) {
   const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const half = (q) => { const o = []; for (const x of q) { while (o.length > 1 && side(o[o.length - 2], o[o.length - 1], x) <= 0) o.pop(); o.push(x); } o.pop(); return o; };
@@ -201,8 +258,27 @@ function hull(pts) {
 }
 
 /** Looks for a floor or table: a wide flat area with everything else on one
- * side of it, reaching out past the object. Gives the way up and where to cut. */
-export function findFloor(v, f) {
+ * side of it, reaching out past the object. Gives the way up and where to cut.
+ * Rough ground is easy to mistake for the flat back of a thing, so that only
+ * counts if the scan stops there: `rims` holds its open edges, as pairs of
+ * points. `sure` says whether it does. */
+export function findFloor(v, f, rims = []) {
+  for (const rough of [0.006, 0.012, 0.02]) {
+    const found = seek(v, f, rough);
+    if (!found) continue;
+    let [all, on] = [0, 0];
+    for (let i = 0; i < rims.length; i += 6) {
+      const l = Math.hypot(rims[i] - rims[i + 3], rims[i + 1] - rims[i + 4], rims[i + 2] - rims[i + 5]);
+      all += l;
+      if (dot(found.up, [rims[i], rims[i + 1], rims[i + 2]]) < found.height + found.near) on += l;
+    }
+    found.sure = on > 0.6 * all && on > found.around / 2;
+    if (rough === 0.006 || found.sure) return found;
+  }
+  return null;
+}
+
+function seek(v, f, tolerance) {
   let seed = 11;
   const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const n = f.length / 3;
@@ -225,7 +301,7 @@ export function findFloor(v, f) {
   const lo = [0, 1, 2].map((k) => pts.reduce((m, p) => Math.min(m, p[k]), Infinity));
   const hi = [0, 1, 2].map((k) => pts.reduce((m, p) => Math.max(m, p[k]), -Infinity));
   const big = Math.hypot(...lo.map((x, k) => hi[k] - x));
-  const near = 0.006 * big;
+  const near = tolerance * big;
   const pick = () => pts[Math.floor(random() * pts.length)];
   const plane = (a, b, c) => { const N = cross(b.map((x, k) => x - a[k]), c.map((x, k) => x - a[k])); const l = len(N); return l < 1e-3 * big * big ? null : { n: N.map((x) => x / l), d: dot(N, a) / l }; };
   const count = ({ n: N, d }, every) => { let [on, up, down] = [0, 0, 0]; for (let i = 0; i < pts.length; i += every) { const x = dot(N, pts[i]) - d; if (Math.abs(x) < near) on++; else if (x > 0) up++; else down++; } return { on, up, down }; };
@@ -269,5 +345,7 @@ export function findFloor(v, f) {
   const past = on.filter((p) => { const q = at(p); return shape.some((a, i) => side(a, shape[(i + 1) % shape.length], q) < 0); }).length;
   if (past < 0.15 * on.length) return null;
   const rough = Math.sqrt(on.reduce((s, p) => s + (dot(N, p) - d) ** 2, 0) / on.length);
-  return { up: N, height: d + Math.max(near, 3 * rough) };
+  const edge = hull(on.map(at));
+  const around = edge.reduce((s, a, i) => { const b = edge[(i + 1) % edge.length]; return s + Math.hypot(a[0] - b[0], a[1] - b[1]); }, 0);
+  return { up: N, height: d + Math.max(near, 3 * rough), near, around };
 }

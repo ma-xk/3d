@@ -1,8 +1,8 @@
 // Cleaning steps. Each one takes a mesh and says what it changed. None of them
 // scales the model, and only filling holes adds surface.
 import {
-  Edges, Groups, containers, cornerGroups, dist, firstCopies, firstFaces, keepFaces, len, mix, next, normal, prev,
-  shellVolumes, shells, sliverTest, usesTwice,
+  Edges, Groups, containers, cornerGroups, cross, dist, dot, firstCopies, firstFaces, keepFaces, len, mix, next, normal, prev,
+  shellVolumes, shells, sliverTest, sub, usesTwice,
 } from './mesh.js';
 
 const bits = new Float32Array(1);
@@ -178,9 +178,69 @@ export function dropSmallShells(v, f, share) {
   };
 }
 
+/** Where surfaces touch along an edge, four or more triangles share it. If they
+ * pair up around it as solids that touch, each pair gets a midpoint of its own,
+ * so nothing has to be removed. */
+function partEdges(v, f, edges) {
+  const nv = v.length / 3;
+  const extra = [];
+  const mids = new Map(); // half-edge -> its new midpoint
+  let parted = 0;
+  for (let e = 0; e < edges.n; e++) {
+    const count = edges.count(e);
+    if (count < 4 || count % 2) continue;
+    const hs = Array.from(edges.order.subarray(edges.first[e], edges.first[e + 1]));
+    const p = f[hs[0]];
+    const q = f[next(hs[0])];
+    const along = sub(v, q, p);
+    const l = len(along);
+    if (!l) continue;
+    const axis = along.map((x) => x / l);
+    const x = unitAcross(axis);
+    const y = cross(axis, x);
+    const around = hs.map((h) => { const o = sub(v, f[prev(h)], p); return { h, up: f[h] === p, turn: Math.atan2(dot(o, y), dot(o, x)) }; }).sort((a, b) => a.turn - b.turn);
+    if (around.filter((a) => a.up).length !== count / 2) continue;
+    // Going round, the solid starts at a triangle that runs down the edge and ends at one that runs up it.
+    const open = [];
+    const pairs = [];
+    for (let k = 0; k < 2 * count; k++) {
+      const a = around[k % count];
+      if (a.pair) continue;
+      if (!a.up) { if (k < count) open.push(a); } else if (open.length) { const b = open.pop(); a.pair = b.pair = true; pairs.push([a.h, b.h]); }
+    }
+    for (const pair of pairs) {
+      const m = nv + extra.length / 3;
+      extra.push(v[3 * p] + along[0] / 2, v[3 * p + 1] + along[1] / 2, v[3 * p + 2] + along[2] / 2);
+      for (const h of pair) mids.set(h, m);
+    }
+    parted++;
+  }
+  if (!parted) return { v, f, parted };
+  const out = [];
+  const touched = new Set([...mids.keys()].map((h) => (h / 3) | 0));
+  for (let t = 0; t < f.length / 3; t++) {
+    const c = [f[3 * t], f[3 * t + 1], f[3 * t + 2]];
+    if (!touched.has(t)) { out.push(...c); continue; }
+    const m = [0, 1, 2].map((k) => mids.get(3 * t + k));
+    const n = m.filter((x) => x !== undefined).length;
+    if (n === 3) { out.push(c[0], m[0], m[2], m[0], c[1], m[1], m[2], m[1], c[2], m[0], m[1], m[2]); continue; }
+    const k = n === 1 ? m.findIndex((x) => x !== undefined) : (m.findIndex((x) => x === undefined) + 1) % 3;
+    const [a, b, d] = [c[k], c[(k + 1) % 3], c[(k + 2) % 3]];
+    if (n === 1) out.push(a, m[k], d, m[k], b, d);
+    else { const [i, j] = [m[k], m[(k + 1) % 3]]; out.push(i, b, j, a, i, j, a, j, d); }
+  }
+  const w = new Float64Array(v.length + extra.length);
+  w.set(v);
+  w.set(extra, v.length);
+  return { v: w, f: Uint32Array.from(out), parted };
+}
+const unitAcross = (a) => { const c = cross(a, Math.abs(a[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0]); const l = len(c); return c.map((x) => x / l); };
+
 /** An edge can only join two triangles. Extra ones go, loose flaps first and
  * then the smallest. After that, sheets that meet at one point are separated. */
 export function untangle(v, f) {
+  let parted;
+  ({ v, f, parted } = partEdges(v, f, new Edges(f, v.length / 3)));
   const nv = v.length / 3;
   let edges = new Edges(f, nv);
   let crowded = 0;
@@ -213,7 +273,7 @@ export function untangle(v, f) {
     out[h] = copies.get(root);
   }
   if (copies.size) { const w = new Float64Array(v.length + extra.length); w.set(v); w.set(extra, v.length); v = w; }
-  return { v, f: out, crowded, removed, split: copies.size };
+  return { v, f: out, crowded, removed, parted, split: copies.size };
 }
 
 /** Makes neighbours agree on which side is out, then turns each piece outward.
@@ -266,6 +326,18 @@ export function faceOutward(v, f) {
   return { f: out, agreed, turned: wrong.filter(Boolean).length };
 }
 
+/** A surface that twists over itself has no outside. Finds the triangles where
+ * that shows, so that they can be taken out and the gap closed again. */
+export function twisted(v, f) {
+  const edges = new Edges(f, v.length / 3);
+  const out = new Set();
+  for (let e = 0; e < edges.n; e++) {
+    const p = edges.first[e];
+    if (edges.count(e) === 2 && f[edges.order[p]] === f[edges.order[p + 1]]) for (const h of [edges.order[p], edges.order[p + 1]]) out.add((h / 3) | 0);
+  }
+  return out;
+}
+
 /** Marks every triangle that shares a corner with a marked one. */
 export function spread(f, nv, marked) {
   const at = new Uint8Array(nv);
@@ -273,7 +345,8 @@ export function spread(f, nv, marked) {
   return Uint8Array.from({ length: f.length / 3 }, (_, t) => at[f[3 * t]] | at[f[3 * t + 1]] | at[f[3 * t + 2]]);
 }
 
-/** Pulls apart points that sit in exactly the same place, by 0.002 mm. A format
+/** Pulls apart points that sit in exactly the same place, by 0.002 mm, or
+ * more if the model is so big that such a step would be rounded away. A format
  * that stores only positions, such as STL, would join them again. */
 export function partTwins(v, f) {
   const at = new Map();
@@ -291,6 +364,7 @@ export function partTwins(v, f) {
     if (to) for (const o of [next(h), prev(h)]) for (let k = 0; k < 3; k++) to[k] += v[3 * f[o] + k] - v[3 * f[h] + k];
   }
   const w = Float64Array.from(v);
-  for (const [a, d] of pull) { const l = len(d) || 1; for (let k = 0; k < 3; k++) w[3 * a + k] += (0.002 * d[k]) / l; }
+  const step = Math.max(0.002, 5e-7 * v.reduce((m, x) => Math.max(m, Math.abs(x)), 0));
+  for (const [a, d] of pull) { const l = len(d) || 1; for (let k = 0; k < 3; k++) w[3 * a + k] += (step * d[k]) / l; }
   return w;
 }
