@@ -25,7 +25,7 @@ engine clean them, and checks the files with lib3mf, manifold3d and the Python e
 
 `browser/art/` holds the logo and pictures. The two stone heads on the home page are illustrations; the vase is a real repair,
 done by the page while you look at it. The typeface is [DM Sans](https://github.com/googlefonts/dm-fonts) (SIL Open Font License).
-The address in the share-image tag in `index.html` needs changing when the site gets its own domain.
+It is live at [scanmender.com](https://scanmender.com).
 
 The rest of this page is about the Python version.
 
