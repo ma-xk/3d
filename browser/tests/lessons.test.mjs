@@ -74,3 +74,14 @@ test('"small" depends on how big the thing is', async () => {
   for (const k of [0.3, 1, 200]) assert.equal((await clean(lid(k))).ready, true, `at ${k}`);
   assert.equal(prepare(lid(1)).f.length, 66);
 });
+
+test('a scan of the wrong size can be scaled, and comes out the same shape', async () => {
+  const file = ground();
+  const a = await clean(file, { holes: Infinity });
+  const b = await clean(file, { holes: Infinity, scale: 0.0125 });
+  assert.equal(b.ready, a.ready);
+  assert.equal(b.mesh.f.length, a.mesh.f.length);
+  a.before.size.forEach((x, k) => assert.ok(Math.abs(b.before.size[k] / x - 0.0125) < 1e-9));
+  a.after.size.forEach((x, k) => assert.ok(Math.abs(b.after.size[k] / x - 0.0125) < 1e-6));
+  assert.match(b.steps[0].text, /0\.0125/);
+});

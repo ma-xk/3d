@@ -10,6 +10,7 @@ import { write } from './write.js';
 
 export const DEFAULTS = {
   unit: null, // for files that don't say: mm, cm, m, in, ft or um
+  scale: 1, // times this, for a file whose size is simply wrong
   weld: 0.001, // mm
   specks: 0.01, // drop pieces smaller than this share of the main one
   holes: null, // mm across; null means small for its size, Infinity closes every hole
@@ -33,10 +34,10 @@ export function guess(size) {
 }
 
 /** Turns what was read into one mesh in millimeters, the right way up. */
-export function prepare(file, unit, up) {
+export function prepare(file, unit, up, by = 1) {
   const used = unit || file.unit || 'mm';
   const mesh = file.soup ? fix.shareCorners(file.v, file.f) : { ...fix.compact(file.v, file.f), merged: 0 };
-  const scale = UNITS[used];
+  const scale = UNITS[used] * by;
   const v = scale === 1 ? mesh.v : mesh.v.map((x) => x * scale);
   return { v: up ? turnUp(v, up) : v, f: mesh.f, unit: used, merged: mesh.merged };
 }
@@ -75,10 +76,11 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
   const steps = [];
   const step = (title, text, changed = true) => steps.push({ title, text, changed });
   tell('Measuring the scan', 0.05);
-  let { v, f, unit, merged } = prepare(file, o.unit, o.up);
+  let { v, f, unit, merged } = prepare(file, o.unit, o.up, o.scale);
   const before = inspect({ v, f });
   o.holes ??= smallHole(before.size);
   const floor = o.cut > 0 ? before.low[2] + o.cut : null;
+  if (o.scale !== 1) step('Size', `Scaled by ${+o.scale.toPrecision(3)} to match the real length you typed.`);
   if (o.up && o.up[2] !== 1) step('Upright', 'Turned the scan so that the side you chose is at the bottom.');
   if (floor !== null) {
     const cut = slice(v, f, floor);

@@ -20,7 +20,8 @@ node --test browser/tests/*.test.mjs                # its tests, no packages nee
 ```
 
 You can click single holes to close them or leave them open, click loose pieces to remove them, slice off the ground a
-scan stood on, measure between two points, undo any of it, and save a 3MF, an STL and a PDF report. It reads GLB as well,
+scan stood on, measure between two points, resize the scan by typing the real length of what you measured,
+undo any of it, and save a 3MF, an STL and a PDF report. It reads GLB as well,
 and it has no slice test. Reducing triangles uses [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), in
 `browser/vendor/`.
 

@@ -19,6 +19,11 @@ let vase = true; // nothing but the vase has been opened
 let result = null; // the last finished repair
 let picks = []; // holes someone chose for themselves
 let drops = []; // loose pieces someone took out, each by a point on it
+let scale = 1; // on top of the unit, when someone typed a real length
+let sizing = false; // they said the size is wrong
+let teaching = false; // they are measuring to set the size
+let sent = null; // what the repair now running was asked for, as far as it moves points
+let shown = null; // and the one on screen
 let floor = null; // which way is up, if we found the floor
 let now = null; // the choices on screen, for undo
 let past = [];
@@ -43,6 +48,9 @@ function open(name, bytes, now = true) {
   scan = result = floor = null;
   picks = [];
   drops = [];
+  scale = 1;
+  sizing = false;
+  shown = null;
   tape(false);
   past = [];
   future = [];
@@ -53,8 +61,7 @@ function open(name, bytes, now = true) {
   for (const id of ['floornote', 'stlnote', 'tip']) $(id).hidden = true;
   $('floor').disabled = false;
   for (const d of document.querySelectorAll('#choices details')) d.open = false;
-  for (const id of ['ground', 'measure', 'units']) $(id).hidden = true;
-  $('resize').hidden = false;
+  for (const id of ['ground', 'measure']) $(id).hidden = true;
   viewer.plane = null;
   viewer.setHoles([]);
   steps();
@@ -123,22 +130,29 @@ function opened(o) {
   run();
 }
 
+/** Millimeters for each of the file's own units, as chosen now. */
+const per = () => MM[$('unit').value] * scale;
+
 /** A small hole, for something this big. */
-const small = () => smallHole(scan.size.map((x) => x * MM[$('unit').value]));
+const small = () => smallHole(scan.size.map((x) => x * per()));
 
 function sizes(size) {
-  const mm = size || scan.size.map((x) => x * MM[$('unit').value]);
+  const mm = size || scan.size.map((x) => x * per());
+  const typed = scale !== 1;
+  $('resize').hidden = sizing || typed;
+  $('units').hidden = $('teach').hidden = !sizing || typed;
+  $('untrue').hidden = !typed;
   $('size').textContent = `${mm.map(length).join(' × ')} mm`;
   const long = Math.max(...mm);
   const odd = long > 1000 ? `That’s ${long >= 10000 ? (long / 1000).toFixed(0) : (long / 1000).toFixed(1)} meters long, far too big for most printers.` : long < 3 ? 'That’s too small to print.' : '';
-  $('unitnote').textContent = odd ? `${odd} Scanning apps often get this wrong.` : scan.told ? ($('unit').value === scan.unit ? 'The file says so itself.' : 'You changed this from what the file says.') : 'The file doesn’t say what its units are, so check that this looks right.';
+  $('unitnote').textContent = odd ? `${odd} ${typed ? '' : 'Scanning apps often get this wrong.'}`.trim() : typed ? 'Resized to match the length you typed.' : scan.told ? ($('unit').value === scan.unit ? 'The file says so itself.' : 'You changed this from what the file says.') : 'The file doesn’t say what its units are, so check that this looks right.';
 }
 
 // Undo keeps every set of choices. The repair always starts from the scan, so going back is exact.
 const RULES = ['unit', 'span', 'target', 'down', 'cut'];
 const TICKS = ['specks', 'bed', 'fewer'];
 function look() {
-  return { rule: document.querySelector('[name=holes]:checked').value, picks, drops, floor, note: $('floornote').hidden ? '' : $('floornote').textContent, ...Object.fromEntries([...RULES.map((id) => [id, $(id).value]), ...TICKS.map((id) => [id, $(id).checked])]) };
+  return { rule: document.querySelector('[name=holes]:checked').value, picks, drops, floor, scale, note: $('floornote').hidden ? '' : $('floornote').textContent, ...Object.fromEntries([...RULES.map((id) => [id, $(id).value]), ...TICKS.map((id) => [id, $(id).checked])]) };
 }
 
 function put(s) {
@@ -146,7 +160,7 @@ function put(s) {
   $('down').querySelector('[value=floor]').hidden = !s.floor;
   for (const id of RULES) $(id).value = s[id];
   for (const id of TICKS) $(id).checked = s[id];
-  ({ picks, drops, floor } = s);
+  ({ picks, drops, floor, scale } = s);
   $('floornote').hidden = !s.note;
   $('floornote').textContent = s.note;
   slide();
@@ -215,8 +229,10 @@ function run() {
   const holes = document.querySelector('[name=holes]:checked').value;
   $('trouble').hidden = true;
   $('result').classList.add('old');
+  sent = { per: per(), up: up(), bed: $('bed').checked, cut: +$('cut').value / per() };
   worker.postMessage({ job, options: {
     unit: $('unit').value,
+    scale,
     holes: holes === 'all' ? Infinity : holes === 'none' ? 0 : Math.max(0, +$('span').value || 0),
     specks: $('specks').checked ? 0.01 : 0,
     bed: $('bed').checked,
@@ -255,6 +271,10 @@ function cleaned(r) {
 
   viewer.set('before', r.pictures[0]);
   viewer.set('after', r.pictures[1]);
+  const still = shown && String(shown.up) === String(sent.up) && shown.bed === sent.bed && Math.abs(shown.cut - sent.cut) <= 0.002 * sent.cut;
+  viewer.ruler = still ? viewer.ruler.map((p) => p.map((x) => (x * sent.per) / shown.per)) : []; // it stays on the same two points
+  shown = sent;
+  stretch();
   viewer.plane = null;
   slide();
   holes();
@@ -368,7 +388,9 @@ function drop(which) {
 }
 
 /** Measuring: two clicks on the model, and the straight distance between them. */
-function tape(on) {
+function tape(on, teach = false) {
+  teaching = teach;
+  ask(false);
   viewer.measuring = on;
   viewer.ruler = [];
   $('measure').setAttribute('aria-pressed', on);
@@ -381,7 +403,8 @@ function tape(on) {
 function stretch() {
   const points = viewer.ruler;
   $('reading').hidden = !viewer.measuring;
-  $('reading').textContent = points.length < 2 ? (points.length ? 'Now click a second point' : 'Click a point on the model') : `${span(points)} mm`;
+  $('reading').textContent = points.length < 2 ? (teaching ? (points.length ? 'Now click the other end' : 'Click one end of a part you know') : points.length ? 'Now click a second point' : 'Click a point on the model') : `${span(points)} mm`;
+  $('real').hidden = points.length < 2;
   $('tape').toggleAttribute('hidden', !points.length);
   if (!points.length) return;
   const at = points.map((p) => viewer.spot(p));
@@ -390,7 +413,29 @@ function stretch() {
   const [p, q] = [at[0], at[1] || at[0]];
   for (const [k, x] of [['x1', p[0]], ['y1', p[1]], ['x2', q[0]], ['y2', q[1]]]) line.setAttribute(k, x);
 }
-const span = ([a, b]) => { const d = Math.hypot(...a.map((x, k) => x - b[k])); return d >= 1000 ? n(Math.round(d)) : d >= 10 ? d.toFixed(1) : d.toFixed(2); };
+const reach = ([a, b]) => Math.hypot(...a.map((x, k) => x - b[k]));
+const span = (points) => { const d = reach(points); return d >= 1000 ? n(Math.round(d)) : d >= 10 ? d.toFixed(1) : d.toFixed(2); };
+
+/** Asks for the real length of what was just measured. */
+function ask(on) {
+  $('known').hidden = on;
+  $('truth').hidden = !on;
+  $('true').value = '';
+  if (on) $('true').focus({ preventScroll: true });
+}
+
+/** A new size. Whatever was chosen stays where it was on the model. */
+function resize(unit, times) {
+  const was = MM[now.unit] * now.scale;
+  $('unit').value = unit;
+  scale = Math.abs(times - 1) < 1e-9 ? 1 : times;
+  const by = per() / was;
+  picks = picks.map((p) => ({ ...p, center: p.center.map((x) => x * by), span: p.span * by }));
+  drops = drops.map((p) => p.map((x) => x * by));
+  for (const id of ['span', 'cut']) $(id).value = +(by * $(id).value).toPrecision(4);
+  sizes();
+  changed();
+}
 
 function light(i) { if (viewer.lit !== i) { viewer.lit = i; viewer.draw(); } }
 
@@ -450,7 +495,19 @@ $('split').oninput = place;
 $('home').onclick = () => viewer.home();
 $('closeall').onclick = () => { document.querySelector('[name=holes][value=all]').checked = true; picks = []; changed(); };
 $('offground').onclick = () => { $('floorbox').open = true; $('floor').click(); };
-$('resize').onclick = () => { $('resize').hidden = true; $('units').hidden = false; $('unit').focus(); };
+$('resize').onclick = () => { sizing = true; sizes(result?.after.size); $('unit').focus(); };
+$('teach').onclick = () => { tape(true, true); if ($('stage').getBoundingClientRect().top < 0) scrollTo(0, 0); };
+$('untrue').onclick = () => resize($('unit').value, 1);
+$('known').onclick = () => ask(true);
+$('real').onsubmit = (e) => {
+  e.preventDefault();
+  const real = +$('true').value * MM[$('trueunit').value];
+  const had = viewer.ruler.length === 2 && reach(viewer.ruler);
+  if (!(real > 0) || !(had > 0)) { $('true').focus(); return; }
+  teaching = false;
+  ask(false);
+  resize($('unit').value, (shown.per * real) / had / MM[$('unit').value]);
+};
 $('mainonly').onclick = () => drop(result.pieces.map((_, i) => i).slice(1));
 $('measure').onclick = () => tape(!viewer.measuring);
 $('span').onfocus = () => { document.querySelector('[name=holes][value=small]').checked = true; };
@@ -459,12 +516,8 @@ $('choices').onchange = (e) => {
   if (e.target.id === 'down') drops = []; // a new rule for every hole, or a new position
   if (e.target.id === 'down') $('cut').value = 0;
   if (e.target.id === 'unit') { // keep what was chosen where it was on the model
-    const by = MM[$('unit').value] / MM[now.unit];
-    picks = picks.map((p) => ({ ...p, center: p.center.map((x) => x * by), span: p.span * by }));
-    drops = drops.map((p) => p.map((x) => x * by));
-    $('span').value = +(by * $('span').value).toPrecision(4);
-    if (viewer.measuring) tape(true);
-    $('cut').value = +(by * $('cut').value).toPrecision(4);
+    resize($('unit').value, 1);
+    return;
   }
   if (e.target.id === 'slide') sliding();
   sizes();
@@ -477,7 +530,7 @@ function sliding() {
   viewer.draw();
 }
 $('slide').oninput = sliding;
-$('floor').onclick = () => { $('floor').disabled = true; $('floornote').hidden = false; $('floornote').textContent = 'Looking…'; worker.postMessage({ job, floor: true, unit: $('unit').value }); };
+$('floor').onclick = () => { $('floor').disabled = true; $('floornote').hidden = false; $('floornote').textContent = 'Looking…'; worker.postMessage({ job, floor: true, unit: $('unit').value, scale }); };
 $('undo').onclick = () => go(past, future);
 $('redo').onclick = () => go(future, past);
 $('more').onclick = () => { every = !every; list(); };
@@ -489,7 +542,7 @@ viewer.ontap = (i, x, y) => {
   if (!result) return;
   const hit = viewer.measuring || result.pieces.length > 1 ? viewer.hit(x, y) : null;
   if (!hit) return;
-  if (viewer.measuring) { viewer.ruler = viewer.ruler.length === 1 ? [viewer.ruler[0], hit.point] : [hit.point]; stretch(); } else if (hit.piece > 0) drop([hit.piece]);
+  if (viewer.measuring) { viewer.ruler = viewer.ruler.length === 1 ? [viewer.ruler[0], hit.point] : [hit.point]; stretch(); if (viewer.ruler.length === 2) ask(teaching); } else if (hit.piece > 0) drop([hit.piece]);
 };
 viewer.onpaint = stretch;
 viewer.onpoint = (i, x, y) => {

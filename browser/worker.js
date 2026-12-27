@@ -70,7 +70,7 @@ onmessage = async ({ data }) => {
     if (data.floor) {
       const found = file.floor;
       const low = found && bounds(turnUp(file.v, found.up), file.f).lo[2];
-      postMessage({ job, floor: found && { up: found.up, cut: (found.height - low) * UNITS[data.unit] } });
+      postMessage({ job, floor: found && { up: found.up, cut: (found.height - low) * UNITS[data.unit] * data.scale } });
       return;
     }
     if (data.stl) {
@@ -85,7 +85,7 @@ onmessage = async ({ data }) => {
       return;
     }
     const r = await clean(file, data.options, (progress, done) => postMessage({ job, progress, done }), simplify);
-    const before = prepare(file, data.options.unit, data.options.up);
+    const before = prepare(file, data.options.unit, data.options.up, data.options.scale);
     last = { ...r.mesh, closed: r.after.closed };
     const reduced = r.steps.some((s) => s.title === 'Fewer triangles'); // then no triangle is an original
     const order = reduced ? { whole: true } : sort(r.scan, r.mesh);

@@ -79,7 +79,7 @@
       <details><summary>My scan has the table in it. Can that go?</summary><p>Yes. Scanmender can find the floor or table, slice it off and close the cut with a flat base. You can also set the height yourself.</p></details>
       <details><summary>Can it bring back detail my scanner missed?</summary><p>No. It stretches a smooth surface across each gap, a bit like a soap film. It can’t know there was a nose there.</p></details>
       <details><summary>How big can a scan be?</summary><p>That depends on your device’s memory. On a desktop Mac, half of our test scans took under five seconds, and the biggest, with 2.8 million triangles, took about 40.</p></details>
-      <details><summary>What if my file has no units?</summary><p>STL, OBJ and PLY files don’t say. Scanmender makes its best guess, shows you the size in millimeters and lets you change it.</p></details>
+      <details><summary>What if my file has no units?</summary><p>STL, OBJ and PLY files don’t say. Scanmender makes its best guess, shows you the size in millimeters and lets you change it. If you know how long one part really is, measure that part, type its length, and the whole scan is resized to match.</p></details>
       <details><summary>Has it been tested on real scans?</summary><p>Yes, on 36 that other people made with phones, cameras and scanners. With every hole closed, 33 came out ready and three didn’t. We haven’t printed any of them yet. <a href="https://github.com/ma-xk/3d/blob/browser/browser/tests/real/RESULTS.md">See every result, failures included</a>.</p></details>
       <details><summary>Will it definitely print?</summary><p>No program can promise that. Thin walls, supports and whether it fits your printer are still up to you and your slicer.</p></details>
       <details><summary>Does it keep color or texture?</summary><p>No, only the shape.</p></details>
@@ -110,6 +110,8 @@
         <p id="unitnote" class="small"></p>
         <button type="button" id="resize" class="link">Wrong size?</button>
         <label id="units" for="unit" hidden>The file’s numbers are in <select id="unit"><option value="mm">millimeters</option><option value="cm">centimeters</option><option value="m">meters</option><option value="in">inches</option><option value="ft">feet</option><option value="um">micrometers</option></select></label>
+        <button type="button" id="teach" class="link" hidden>Or measure something you know</button>
+        <button type="button" id="untrue" class="link" hidden>Go back to the file’s size</button>
       </fieldset>
       <details id="holebox">
         <summary>Holes <span id="holecount"></span></summary>
@@ -154,6 +156,10 @@
   <svg id="tape" aria-hidden="true" hidden><line/><circle r="5"/><circle r="5"/></svg>
   <p id="tip" hidden></p>
   <p id="reading" role="status" hidden></p>
+  <form id="real" hidden>
+    <button type="button" id="known" class="link">Know its real length?</button>
+    <p id="truth" hidden><label for="true">It’s really</label> <input type="number" id="true" min="0" step="any" inputmode="decimal"> <select id="trueunit" aria-label="Unit"><option>mm</option><option>cm</option><option>in</option><option>ft</option><option>m</option></select> <button class="main">Resize</button></p>
+  </form>
   <button id="measure" class="plain" aria-pressed="false" hidden>Measure</button>
   <p id="key" hidden><span class="red">Open edges</span> <span class="blue">New surface</span> <span class="orange">Inside</span> <button id="home" class="link">Reset view</button></p>
 </section>
