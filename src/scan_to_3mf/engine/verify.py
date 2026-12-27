@@ -83,9 +83,16 @@ def verify_3mf(path: str | Path, vertices: np.ndarray, faces: np.ndarray, refere
 
         mesh = manifold3d.Mesh(vert_properties=np.ascontiguousarray(vertices, dtype=np.float32),
                                tri_verts=np.ascontiguousarray(faces, dtype=np.uint32))
-        solid = manifold3d.Manifold(mesh)
-        status = solid.status()
-        if status == manifold3d.Error.NoError and solid.volume() > 0:
+        solid = None
+        try:
+            solid = manifold3d.Manifold(mesh)
+            status = solid.status()
+        except Exception as err:  # since version 4 an open mesh raises instead of setting a status
+            status = str(err) or type(err).__name__
+        if solid is None:
+            checks.append(Check("manifold", "Closed, outward-facing solid (manifold3d)", False,
+                                f"not a closed manifold ({status})"))
+        elif status == manifold3d.Error.NoError and solid.volume() > 0:
             checks.append(Check("manifold", "Closed, outward-facing solid (manifold3d)", True,
                                 f"volume {solid.volume() / 1000:.2f} cm³, genus {solid.genus()}"))
         elif status == manifold3d.Error.NoError:

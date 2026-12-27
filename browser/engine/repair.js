@@ -1,0 +1,274 @@
+// Cleaning steps. Each one takes a mesh and says what it changed. None of them
+// scales the model, and only filling holes adds surface.
+import {
+  Edges, Groups, containers, cornerGroups, dist, firstCopies, firstFaces, keepFaces, len, mix, next, normal,
+  shellVolumes, shells, sliverTest, usesTwice,
+} from './mesh.js';
+
+const bits = new Float32Array(1);
+const word = new Int32Array(bits.buffer);
+const hashOf = (x) => { bits[0] = x + 0; return word[0]; };
+
+/** STL and glTF store the same corner many times over. This makes it one. */
+export function shareCorners(v, f) {
+  const n = v.length / 3;
+  const first = firstCopies(n, (i) => mix(hashOf(v[3 * i]), hashOf(v[3 * i + 1]), hashOf(v[3 * i + 2])),
+    (i, j) => v[3 * i] === v[3 * j] && v[3 * i + 1] === v[3 * j + 1] && v[3 * i + 2] === v[3 * j + 2]);
+  const out = compact(v, f.map((a) => first[a]));
+  return { ...out, merged: n - out.v.length / 3 };
+}
+
+/** Drops vertices that no triangle uses. */
+export function compact(v, f) {
+  const name = new Int32Array(v.length / 3).fill(-1);
+  for (const a of f) name[a] = 0;
+  let n = 0;
+  for (let i = 0; i < name.length; i++) if (name[i] === 0) name[i] = n++;
+  if (n === name.length) return { v, f, dropped: 0 };
+  const w = new Float64Array(3 * n);
+  for (let i = 0; i < name.length; i++) if (name[i] !== -1) for (let k = 0; k < 3; k++) w[3 * name[i] + k] = v[3 * i + k];
+  return { v: w, f: f.map((a) => name[a]), dropped: name.length - n };
+}
+
+/** Closes cracks: open edges whose corners almost touch are joined. Only rims
+ * are welded, because joining two closed sheets would pinch them together. */
+export function weldRims(v, f, tolerance) {
+  const edges = new Edges(f, v.length / 3);
+  const seen = new Set();
+  for (const h of edges.rims()) { seen.add(f[h]); seen.add(f[next(h)]); }
+  if (!seen.size || !(tolerance > 0)) return { f, welded: 0 };
+  const ids = [...seen].sort((a, b) => a - b);
+  const cell = (a, k) => Math.floor(v[3 * a + k] / tolerance);
+  const drawers = new Map();
+  const g = new Groups(ids.length);
+  let welded = 0;
+  ids.forEach((a, i) => {
+    const [x, y, z] = [cell(a, 0), cell(a, 1), cell(a, 2)];
+    for (let dx = -1; dx < 2; dx++) for (let dy = -1; dy < 2; dy++) for (let dz = -1; dz < 2; dz++) {
+      for (const j of drawers.get(mix(x + dx, y + dy, z + dz)) || []) if (dist(v, a, ids[j]) <= tolerance && g.join(i, j)) welded++;
+    }
+    const key = mix(x, y, z);
+    if (drawers.has(key)) drawers.get(key).push(i);
+    else drawers.set(key, [i]);
+  });
+  if (!welded) return { f, welded };
+  const to = new Map(ids.map((a, i) => [a, ids[g.find(i)]]));
+  return { f: f.map((a) => to.get(a) ?? a), welded };
+}
+
+/** Which triangles sit around each vertex. */
+function around(f, nv) {
+  const at = new Uint32Array(nv + 1);
+  for (const a of f) at[a + 1]++;
+  for (let i = 0; i < nv; i++) at[i + 1] += at[i];
+  const fill = at.slice(0, nv);
+  const list = new Uint32Array(f.length);
+  for (let h = 0; h < f.length; h++) list[fill[f[h]]++] = (h / 3) | 0;
+  return (a) => list.subarray(at[a], at[a + 1]);
+}
+
+/** Collapses edges of no length, where that leaves the surface in one sheet. */
+export function collapseShort(v, f, tolerance) {
+  const nv = v.length / 3;
+  let total = 0;
+  for (let round = 0; round < 10; round++) {
+    const edges = new Edges(f, nv);
+    const short = [];
+    for (let e = 0; e < edges.n; e++) {
+      const h = edges.order[edges.first[e]];
+      const d = dist(v, f[h], f[next(h)]);
+      if (d <= tolerance && edges.count(e) <= 2) short.push([d, e]);
+    }
+    if (!short.length) break;
+    short.sort((a, b) => a[0] - b[0]);
+    const near = around(f, nv);
+    const ring = (a) => { const s = new Set(); for (const t of near(a)) for (let k = 0; k < 3; k++) s.add(f[3 * t + k]); s.delete(a); return s; };
+    const rim = new Set();
+    for (const h of edges.rims()) { rim.add(f[h]); rim.add(f[next(h)]); }
+    const touched = new Set();
+    const to = new Map();
+    for (const [, e] of short) {
+      const hs = edges.order.subarray(edges.first[e], edges.first[e + 1]);
+      const a = f[hs[0]];
+      const b = f[next(hs[0])];
+      if (a === b || touched.has(a) || touched.has(b)) continue;
+      const opposite = new Set(Array.from(hs, (h) => f[next(next(h))]));
+      const ra = ring(a);
+      const rb = ring(b);
+      const both = [...ra].filter((x) => rb.has(x));
+      if (both.length !== opposite.size || both.some((x) => !opposite.has(x))) continue;
+      if (hs.length === 2 && rim.has(a) && rim.has(b)) continue;
+      to.set(b, a);
+      for (const x of [...ra, ...rb, a, b]) touched.add(x);
+    }
+    if (!to.size) break;
+    const g = f.map((a) => to.get(a) ?? a);
+    f = keepFaces(g, (t) => !usesTwice(g, t));
+    total += to.size;
+  }
+  return { f, collapsed: total };
+}
+
+/** Deleting a sliver would open a crack, so its long edge is flipped instead. */
+export function fixSlivers(v, f) {
+  const nv = v.length / 3;
+  let fixed = 0;
+  let left = 0;
+  for (let round = 0; round < 8; round++) {
+    const thin = sliverTest(v, f);
+    const bad = [];
+    for (let t = 0; t < f.length / 3; t++) if (!usesTwice(f, t) && thin(f[3 * t], f[3 * t + 1], f[3 * t + 2])) bad.push(t);
+    left = bad.length;
+    if (!left) break;
+    const edges = new Edges(f, nv);
+    const partner = new Map();
+    const wanted = new Set(bad);
+    for (let e = 0; e < edges.n; e++) {
+      if (edges.count(e) !== 2) continue;
+      const a = edges.order[edges.first[e]];
+      const b = edges.order[edges.first[e] + 1];
+      if (wanted.has((a / 3) | 0)) partner.set(a, b);
+      if (wanted.has((b / 3) | 0)) partner.set(b, a);
+    }
+    const touched = new Set();
+    const made = new Set();
+    const out = new Uint32Array(f);
+    let done = 0;
+    for (const t of bad) {
+      if (touched.has(t)) continue;
+      let h = 3 * t;
+      for (let k = 1; k < 3; k++) if (dist(v, f[3 * t + k], f[next(3 * t + k)]) > dist(v, f[h], f[next(h)])) h = 3 * t + k;
+      const other = partner.get(h);
+      if (other === undefined || f[other] === f[h]) continue;
+      const u = (other / 3) | 0;
+      if (touched.has(u)) continue;
+      const [p, q, r, s] = [f[h], f[next(h)], f[next(next(h))], f[next(next(other))]];
+      const key = Math.min(r, s) * nv + Math.max(r, s);
+      if (r === s || edges.has(r, s) || made.has(key) || thin(r, p, s) || thin(r, s, q)) continue;
+      out.set([r, p, s], 3 * t);
+      out.set([r, s, q], 3 * u);
+      touched.add(t).add(u);
+      made.add(key);
+      done++;
+    }
+    if (!done) break;
+    f = out;
+    fixed += done;
+    left -= done;
+  }
+  return { f, fixed, left };
+}
+
+export function dropBad(f) {
+  const g = keepFaces(f, (t) => !usesTwice(f, t));
+  const first = firstFaces(g);
+  const h = keepFaces(g, (t) => first[t] === t);
+  return { f: h, broken: (f.length - g.length) / 3, repeats: (g.length - h.length) / 3 };
+}
+
+/** Removes pieces with fewer triangles than `share` of the largest piece. */
+export function dropSmallShells(v, f, share) {
+  const parts = shells(f, v.length / 3);
+  const limit = Math.ceil(share * parts.size.reduce((a, b) => Math.max(a, b), 0));
+  const small = parts.size.filter((n) => n < limit);
+  if (!small.length) return { f, removed: 0, triangles: 0, kept: parts.n, limit };
+  return {
+    f: keepFaces(f, (t) => parts.of[t] === undefined || parts.size[parts.of[t]] >= limit),
+    removed: small.length, triangles: small.reduce((a, b) => a + b, 0), kept: parts.n - small.length, limit,
+  };
+}
+
+/** An edge can only join two triangles. Extra ones go, loose flaps first and
+ * then the smallest. After that, sheets that meet at one point are separated. */
+export function untangle(v, f) {
+  const nv = v.length / 3;
+  let edges = new Edges(f, nv);
+  let crowded = 0;
+  let removed = 0;
+  if ((crowded = edges.crowded())) {
+    const loose = new Set(edges.rims().map((h) => (h / 3) | 0));
+    const area = (t) => len(normal(v, f[3 * t], f[3 * t + 1], f[3 * t + 2]));
+    const gone = new Set();
+    for (let e = 0; e < edges.n; e++) {
+      if (edges.count(e) < 3) continue;
+      const here = Array.from(edges.order.subarray(edges.first[e], edges.first[e + 1]), (h) => (h / 3) | 0).filter((t) => !gone.has(t));
+      here.sort((a, b) => loose.has(b) - loose.has(a) || area(a) - area(b));
+      while (here.length > 2) gone.add(here.shift());
+    }
+    removed = gone.size;
+    f = keepFaces(f, (t) => !gone.has(t));
+    edges = new Edges(f, nv);
+  }
+  const g = cornerGroups(f, edges);
+  const owner = new Int32Array(nv).fill(-1);
+  const copies = new Map();
+  const extra = [];
+  const out = new Uint32Array(f);
+  for (let h = 0; h < f.length; h++) {
+    const root = g.find(h);
+    const a = f[h];
+    if (owner[a] === -1) owner[a] = root;
+    if (owner[a] === root) continue;
+    if (!copies.has(root)) { copies.set(root, nv + copies.size); extra.push(v[3 * a], v[3 * a + 1], v[3 * a + 2]); }
+    out[h] = copies.get(root);
+  }
+  if (copies.size) { const w = new Float64Array(v.length + extra.length); w.set(v); w.set(extra, v.length); v = w; }
+  return { v, f: out, crowded, removed, split: copies.size };
+}
+
+/** Makes neighbours agree on which side is out, then turns each piece outward.
+ * A hollow inside a solid keeps facing in, so hollow models stay hollow. */
+export function faceOutward(v, f) {
+  const n = f.length / 3;
+  const edges = new Edges(f, v.length / 3);
+  const across = new Int32Array(f.length).fill(-1);
+  for (let e = 0; e < edges.n; e++) {
+    if (edges.count(e) !== 2) continue;
+    const a = edges.order[edges.first[e]];
+    const b = edges.order[edges.first[e] + 1];
+    across[a] = b;
+    across[b] = a;
+  }
+  const turn = new Int8Array(n).fill(-1);
+  const queue = new Uint32Array(n);
+  let agreed = 0;
+  for (let s = 0; s < n; s++) {
+    if (turn[s] !== -1) continue;
+    let head = 0;
+    let tail = 1;
+    let turned = 0;
+    queue[0] = s;
+    turn[s] = 0;
+    while (head < tail) {
+      const t = queue[head++];
+      for (let h = 3 * t; h < 3 * t + 3; h++) {
+        const o = across[h];
+        if (o === -1) continue;
+        const u = (o / 3) | 0;
+        if (turn[u] !== -1) continue;
+        turn[u] = turn[t] ^ (f[o] === f[h] ? 1 : 0);
+        turned += turn[u];
+        queue[tail++] = u;
+      }
+    }
+    const most = turned > tail / 2; // follow the majority
+    for (let i = 0; i < tail; i++) if (most) turn[queue[i]] ^= 1;
+    agreed += most ? tail - turned : turned;
+  }
+  const out = new Uint32Array(f);
+  const flip = (t) => { const x = out[3 * t + 1]; out[3 * t + 1] = out[3 * t + 2]; out[3 * t + 2] = x; };
+  for (let t = 0; t < n; t++) if (turn[t]) flip(t);
+  const parts = shells(out, v.length / 3);
+  const vol = shellVolumes(v, out, parts);
+  const inside = containers(v, out, parts, vol);
+  const wrong = Array.from(vol, (x, s) => (inside[s] !== -1 && x * vol[inside[s]] < 0 ? x > 0 : x < 0));
+  for (let t = 0; t < n; t++) if (wrong[parts.of[t]]) flip(t);
+  return { f: out, agreed, turned: wrong.filter(Boolean).length };
+}
+
+/** Marks every triangle that shares a corner with a marked one. */
+export function spread(f, nv, marked) {
+  const at = new Uint8Array(nv);
+  for (let h = 0; h < f.length; h++) if (marked[(h / 3) | 0]) at[f[h]] = 1;
+  return Uint8Array.from({ length: f.length / 3 }, (_, t) => at[f[3 * t]] | at[f[3 * t + 1]] | at[f[3 * t + 2]]);
+}

@@ -7,6 +7,22 @@ Everything runs on your computer; files never leave it.
 The cleaning engine (`src/scan_to_3mf/engine`) has no web code in it, so the same engine can later sit behind a
 hosted website. The browser UI and the command line are thin layers over it.
 
+## In the browser, with nothing to install
+
+`browser/` holds a second version, written from scratch in plain JavaScript. It is a set of files with no server, no
+build step and no packages: the page does all the work itself and its security rules stop it from sending anything.
+
+```bash
+node browser/serve.mjs                              # then open http://localhost:8080
+node --test browser/tests/engine.test.mjs           # its tests, no packages needed
+```
+
+It reads GLB as well, and it has no slice test. `browser/tests/referee.py` breaks shapes on purpose, lets the browser
+engine clean them, and checks the files with lib3mf, manifold3d and the Python engine below. Reducing triangles uses
+[meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), in `browser/vendor/`.
+
+The rest of this page is about the Python version.
+
 ## Start it (macOS)
 
 You need [uv](https://docs.astral.sh/uv/), which also installs the right Python for you:

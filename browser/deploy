@@ -1,0 +1,13 @@
+#!/bin/zsh
+# Put the page on its Amplify app. Tests and the local server stay home.
+set -e
+cd ${0:h}; app=$(<.amplify-app); export AWS_PAGER=
+a() { aws --profile personal --region us-east-1 amplify "$@" }
+node --test tests/engine.test.mjs >/dev/null
+a update-app --app-id $app --custom-headers file://customHttp.yml --query app.name --output text
+zip=$(mktemp -d)/site.zip; zip -q -r $zip index.html 404.html icon.svg style.css app.js viewer.js worker.js sample.js engine vendor -x '*.DS_Store'
+read -r job url <<< "$(a create-deployment --app-id $app --branch-name main --query '[jobId,zipUploadUrl]' --output text)"
+curl -sS --fail -T $zip -H 'Content-Type: application/zip' "$url"
+a start-deployment --app-id $app --branch-name main --job-id $job --query jobSummary.status --output text
+for i in {1..60}; do s=$(a get-job --app-id $app --branch-name main --job-id $job --query job.summary.status --output text); [[ $s == (SUCCEED|FAILED|CANCELLED) ]] && break; sleep 2; done
+echo "$s  https://main.$app.amplifyapp.com"; [[ $s == SUCCEED ]]
