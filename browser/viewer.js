@@ -31,6 +31,7 @@ export class Viewer {
     gl.enable(gl.DEPTH_TEST);
     this.sides = { before: null, after: null };
     this.split = 0.5;
+    this.still = false; // on the home page the wheel scrolls the page instead of zooming
     this.turn = [-0.6, 0.35];
     this.zoom = 1;
     this.shift = [0, 0];
@@ -86,7 +87,7 @@ export class Viewer {
       if (down.size === 2 || e.buttons === 2 || e.shiftKey) { this.shift[0] += dx / (c.clientHeight * this.zoom * down.size); this.shift[1] -= dy / (c.clientHeight * this.zoom * down.size); } else { this.turn[0] -= dx * 0.008; this.turn[1] = Math.min(1.55, Math.max(-1.55, this.turn[1] + dy * 0.008)); }
       this.draw();
     });
-    c.addEventListener('wheel', (e) => { e.preventDefault(); this.zoom = Math.min(40, Math.max(0.3, this.zoom * Math.exp(-e.deltaY * 0.0015))); this.draw(); }, { passive: false });
+    c.addEventListener('wheel', (e) => { if (this.still) return; e.preventDefault(); this.zoom = Math.min(40, Math.max(0.3, this.zoom * Math.exp(-e.deltaY * 0.0015))); this.draw(); }, { passive: false });
     c.addEventListener('keydown', (e) => {
       const move = { ArrowLeft: [-0.15, 0], ArrowRight: [0.15, 0], ArrowUp: [0, 0.15], ArrowDown: [0, -0.15] }[e.key];
       if (move) { this.turn[0] += move[0]; this.turn[1] = Math.min(1.55, Math.max(-1.55, this.turn[1] + move[1])); } else if (e.key === '+' || e.key === '=') this.zoom = Math.min(40, this.zoom * 1.2);
@@ -111,7 +112,7 @@ export class Viewer {
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.viewport(0, 0, w, h);
     gl.disable(gl.SCISSOR_TEST);
-    gl.clearColor(0.914, 0.925, 0.937, 1);
+    gl.clearColor(0.925, 0.902, 0.867, 1); // --stage in style.css
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (!this.size || !w || !h) return;
     const { eye, view } = this.camera(w / h);
@@ -127,7 +128,7 @@ export class Viewer {
       gl.bindVertexArray(side.solid.vao);
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1, 1);
-      gl.uniform3f(this.at.color, 0.74, 0.77, 0.8);
+      gl.uniform3f(this.at.color, 0.8, 0.785, 0.765);
       gl.drawElements(gl.TRIANGLES, side.made, gl.UNSIGNED_INT, 0);
       gl.uniform3f(this.at.color, 0.2, 0.49, 0.95);
       gl.drawElements(gl.TRIANGLES, side.solid.n - side.made, gl.UNSIGNED_INT, side.made * 4);

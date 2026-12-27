@@ -1,4 +1,6 @@
-# scan-to-3mf
+# Scanmender
+
+Repair 3D scans for printing. There are two versions: Scanmender, which runs in the browser, and the original Python app, scan-to-3mf.
 
 Turn a 3D-scan triangle mesh (STL, OBJ, PLY, or 3MF) into a cleaned, verified, printable 3MF in millimeters.
 Drop a scan into the local browser app, check its size and what is wrong with it, and download a 3MF.
@@ -9,7 +11,7 @@ hosted website. The browser UI and the command line are thin layers over it.
 
 ## In the browser, with nothing to install
 
-`browser/` holds a second version, written from scratch in plain JavaScript. It is a set of files with no server, no
+`browser/` holds Scanmender, written from scratch in plain JavaScript. It is a set of files with no server, no
 build step and no packages: the page does all the work itself and its security rules stop it from sending anything.
 
 ```bash
@@ -20,6 +22,10 @@ node --test browser/tests/engine.test.mjs           # its tests, no packages nee
 It reads GLB as well, and it has no slice test. `browser/tests/referee.py` breaks shapes on purpose, lets the browser
 engine clean them, and checks the files with lib3mf, manifold3d and the Python engine below. Reducing triangles uses
 [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), in `browser/vendor/`.
+
+`browser/art/` holds the logo and pictures. The two stone heads on the home page are illustrations; the vase is a real repair,
+done by the page while you look at it. The typeface is [Figtree](https://github.com/erikdkennedy/figtree) (SIL Open Font License).
+The address in the share-image tag in `index.html` needs changing when the site gets its own domain.
 
 The rest of this page is about the Python version.
 

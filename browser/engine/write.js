@@ -17,7 +17,7 @@ function short(x) {
 export async function write(v, f, title) {
   const encoder = new TextEncoder();
   const chunks = [];
-  let line = `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="${CORE}">\n<metadata name="Title">${escape(title)}</metadata>\n<metadata name="Application">Scan to 3MF</metadata>\n<resources>\n<object id="1" type="model" name="${escape(title)}">\n<mesh>\n<vertices>\n`;
+  let line = `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="${CORE}">\n<metadata name="Title">${escape(title)}</metadata>\n<metadata name="Application">Scanmender</metadata>\n<resources>\n<object id="1" type="model" name="${escape(title)}">\n<mesh>\n<vertices>\n`;
   const add = (s) => { line += s; if (line.length > 1 << 20) { chunks.push(encoder.encode(line)); line = ''; } };
   for (let i = 0; i < v.length; i += 3) add(`<vertex x="${short(v[i])}" y="${short(v[i + 1])}" z="${short(v[i + 2])}"/>\n`);
   add('</vertices>\n<triangles>\n');

@@ -5,6 +5,7 @@ const $ = (id) => document.getElementById(id);
 const n = (x) => x.toLocaleString('en-US');
 const MM = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8, um: 0.001 };
 const length = (x) => (x >= 100 ? x.toFixed(0) : x >= 1 ? x.toFixed(1) : x.toPrecision(2));
+const VASE = 'broken vase.stl';
 const viewer = new Viewer($('view'));
 let worker = null;
 let job = 0;
@@ -13,6 +14,7 @@ let link = null;
 let busy = false;
 let again = false;
 let example = false; // the vase is on show, but nobody has asked for it yet
+let vase = true; // nothing but the vase has been opened
 
 function start() {
   if (worker) return; // one engine for the whole visit, so this works offline
@@ -21,27 +23,42 @@ function start() {
   worker.onerror = (e) => { e.preventDefault(); worker = null; fail('This page could not start its engine. Try a current version of Chrome, Edge, Firefox or Safari.'); };
 }
 
-function open(name, bytes, show = true) {
+function open(name, bytes, now = true) {
   start();
+  if (name === VASE) document.querySelector('[name=holes][value=all]').checked = true; // show the whole job
+  else if (vase) $('choices').reset();
+  vase = name === VASE;
   job++;
   busy = false;
   again = false;
   scan = null;
-  if (show) reveal();
   $('name').textContent = name;
   for (const id of ['trouble', 'result', 'choices', 'report', 'tags', 'line', 'split', 'key']) $(id).hidden = true;
   viewer.set('before', null);
   viewer.set('after', null);
   progress('Reading the file', 0.02);
   worker.postMessage({ job, name, bytes }, [bytes.buffer]);
+  if (now) reveal();
 }
 
+/** The tool takes over from the home page. The browser's Back button undoes it. */
 function reveal() {
   example = false;
-  document.body.classList.remove('fresh');
-  $('start').hidden = true;
-  $('work').hidden = false;
+  if (history.state !== 'tool') history.pushState('tool', '');
+  show(true);
   if (!$('result').hidden) $('report').hidden = false;
+}
+
+function show(tool) {
+  document.body.classList.toggle('fresh', !tool);
+  $('landing').hidden = tool;
+  $('tool').hidden = !tool;
+  $('report').hidden = true;
+  $('demo').hidden = !tool && !vase;
+  viewer.still = !tool;
+  (tool ? $('tool') : $('window')).append($('stage')); // one 3D view, wherever it's needed
+  if (tool) scrollTo(0, 0);
+  place();
 }
 
 function progress(text, done) {
@@ -174,9 +191,9 @@ function place() {
 }
 
 const take = async (file) => { if (file) open(file.name, new Uint8Array(await file.arrayBuffer())); };
-$('choose').onclick = $('another').onclick = () => { $('file').value = ''; $('file').click(); };
+for (const b of [...document.querySelectorAll('.pick'), $('another')]) b.onclick = () => { $('file').value = ''; $('file').click(); };
 $('file').onchange = () => take($('file').files[0]);
-$('sample').onclick = () => (example ? reveal() : open('broken vase.stl', sample()));
+for (const b of document.querySelectorAll('.sample')) b.onclick = () => (example || (vase && scan) ? reveal() : open(VASE, sample()));
 $('split').oninput = place;
 $('home').onclick = () => viewer.home();
 $('closeall').onclick = () => { document.querySelector('[name=holes][value=all]').checked = true; run(); };
@@ -190,6 +207,20 @@ addEventListener('dragenter', (e) => { e.preventDefault(); over++; $('drop').hid
 addEventListener('dragleave', () => { if (!--over) $('drop').hidden = true; });
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => { e.preventDefault(); over = 0; $('drop').hidden = true; take(e.dataTransfer.files[0]); });
-document.body.classList.add('fresh');
+
+// The home page: the head you can drag across, and the vase, mended once it's nearly in view.
+$('compare').oninput = () => $('bust').style.setProperty('--cut', `${$('compare').value}%`);
+addEventListener('popstate', () => {
+  if (history.state !== 'tool') show(false);
+  else if ($('name').textContent) reveal();
+});
+if (history.state === 'tool') history.replaceState(null, ''); // a reload starts over
+show(false);
 start();
-if (matchMedia('(min-width: 861px)').matches) { example = true; open('broken vase.stl', sample(), false); }
+new IntersectionObserver((seen, watch) => {
+  if (!seen.some((x) => x.isIntersecting)) return;
+  watch.disconnect();
+  if (scan || busy || $('name').textContent) return;
+  example = true;
+  open(VASE, sample(), false);
+}, { rootMargin: '500px' }).observe($('demo'));

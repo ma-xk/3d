@@ -3,7 +3,8 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 const rules = Object.fromEntries([...(await readFile(new URL('customHttp.yml', import.meta.url), 'utf8')).matchAll(/key: (\S+)\n\s+value: "?([^"\n]+)"?/g)].map((m) => [m[1], m[2]]));
 delete rules['Strict-Transport-Security'];
-const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' };
+delete rules['Cache-Control'];
+const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', webp: 'image/webp', png: 'image/png', ico: 'image/x-icon', woff2: 'font/woff2' };
 const port = +process.argv[2] || 8080;
 createServer(async (q, s) => {
   const path = new URL(q.url, 'http://x').pathname.replace(/\/$/, '/index.html');
