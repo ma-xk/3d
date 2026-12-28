@@ -4,6 +4,7 @@ import { findFloor, turnUp } from './engine/cut.js';
 import { bounds, containers, firstFaces, measure, shellVolumes, shells } from './engine/mesh.js';
 import { ReadError, UNITS, read } from './engine/read.js';
 import { partTwins, shareCorners } from './engine/repair.js';
+import { combine } from './engine/combine.js';
 import { compare } from './engine/compare.js';
 import { bands, thickness } from './engine/thick.js';
 import { MeshoptSimplifier } from './vendor/meshopt_simplifier.js';
@@ -12,6 +13,7 @@ import { colorOBJ, repaint, skin } from './engine/paint.js';
 import { unzip } from './engine/zip.js';
 
 let file = null;
+let scans = []; // each file that was opened, when one scan is made of several
 let last = null; // the finished mesh
 
 /** Opens the pictures, so that colors can be read off them. */
@@ -94,18 +96,39 @@ function pieces(v, f, was) {
 
 const show = (mesh, m, extra = {}) => ({ v: Float32Array.from(mesh.v), f: Uint32Array.from(mesh.f), made: mesh.f.length / 3, rims: m.rims, low: m.low, size: m.size, ...extra });
 const light = ({ rims, ...m }) => m;
+/** The scans as they were matched, each in a color of its own. */
+function matched(unit, up, scale) {
+  const { v, f, rgb } = file.stack;
+  const m = prepare({ v, f, soup: false }, unit, up, scale);
+  const b = bounds(m.v, m.f);
+  return show(m, { rims: new Float32Array(0), low: b.lo, size: b.size }, { skin: { v: Float32Array.from(m.v), f: Uint32Array.from(m.f), rgb: rgb.slice(), uv: null, parts: [{ image: -1, from: 0, n: m.f.length }] }, always: true });
+}
 
 onmessage = async ({ data }) => {
   const { job } = data;
   try {
-    if (data.bytes) {
+    if (data.files) {
       postMessage({ job, progress: 'Reading the file', done: 0.02 });
       last = null;
-      const [name, bytes, beside] = /\.zip$/i.test(data.name) ? await unpack(data.name, data.bytes) : [data.name, data.bytes, data.beside];
-      file = { ...(await read(name, bytes, beside)), name: data.name.replace(/\.\w+$/, '') };
-      if (file.paint) {
-        postMessage({ job, progress: 'Reading the colors', done: 0.03 });
-        try { await develop(file.paint); } catch { file.paint = null; file.notes.push('The scan’s picture couldn’t be opened, so its colors are left out.'); }
+      const next = data.keep ? scans.filter((_, i) => data.keep.includes(i)) : [];
+      const had = data.keep ? file : null;
+      let trouble = '';
+      try {
+        for (const one of data.files) {
+          const [name, bytes, beside] = /\.zip$/i.test(one.name) ? await unpack(one.name, one.bytes) : [one.name, one.bytes, one.beside];
+          const got = { ...(await read(name, bytes, beside)), name: one.name.replace(/\.\w+$/, '') };
+          if (got.paint) {
+            postMessage({ job, progress: 'Reading the colors', done: 0.03 });
+            try { await develop(got.paint); } catch { got.paint = null; got.notes.push('The scan’s picture couldn’t be opened, so its colors are left out.'); }
+          }
+          next.push(got);
+        }
+        file = next.length > 1 ? { ...combine(next, (progress, done) => postMessage({ job, progress, done })), name: next[0].name } : next[0];
+        scans = next;
+      } catch (e) { // show what there was before, or the first scan on its own
+        if (!(e instanceof ReadError) || !(had || next.length)) throw e;
+        trouble = e.message;
+        if (!had) { file = next[0]; scans = [next[0]]; }
       }
       file.size = bounds(file.v, file.f).size;
       const unit = file.unit || guess(file.size);
@@ -113,8 +136,8 @@ onmessage = async ({ data }) => {
       const m = inspect(mesh);
       const real = prepare(file, 'mm'); // as the file has it, whatever the unit turns out to be
       file.floor = findFloor(real.v, real.f, m.rims.map((x) => x / UNITS[unit]));
-      const picture = show(mesh, m, file.paint ? { skin: skin(mesh.v, mesh.f, repaint(mesh, file.paint, mesh)) } : {});
-      postMessage({ job, opened: { size: file.size, unit, told: Boolean(file.unit), notes: file.notes, before: light(m), ground: Boolean(file.floor?.sure), picture, images: file.paint && file.paint.images.map(({ bytes, type }) => ({ bytes, type })) } }, [picture.v.buffer, picture.f.buffer, ...buffers(picture.skin)]);
+      const picture = file.stack ? matched(unit) : show(mesh, m, file.paint ? { skin: skin(mesh.v, mesh.f, repaint(mesh, file.paint, mesh)) } : {});
+      postMessage({ job, opened: { size: file.size, unit, told: file.told ?? Boolean(file.unit), notes: file.notes, trouble, scans: file.placed || [{ name: file.name, used: true, sure: true }], before: light(m), ground: Boolean(file.floor?.sure), picture, images: file.paint && file.paint.images.map(({ bytes, type }) => ({ bytes, type })) } }, [picture.v.buffer, picture.f.buffer, ...buffers(picture.skin)]);
       return;
     }
     if (data.floor) {
@@ -140,7 +163,8 @@ onmessage = async ({ data }) => {
       return;
     }
     if (data.heat) { // how far the model is from the scan, for the picture
-      const { v, f, scan, lowered, was, real } = last;
+      const { v, f, lowered, was, real, options: o } = last;
+      const scan = file.stack ? prepare({ ...file.stack, soup: false }, o.unit, o.up, o.scale) : last.scan; // the scans themselves, not the blend of them
       const made = was && new Uint8Array(v.length / 3).fill(1);
       if (was) for (let h = 0; h < 3 * real; h++) made[f[h]] = 0;
       last.heat ||= compare(v, f, lowered ? { v: scan.v.map((x, i) => (i % 3 === 2 ? x - lowered : x)), f: scan.f } : scan, (x) => postMessage({ job, progress: 'Comparing it with the scan', done: 0.98 * x }), made);
@@ -180,7 +204,7 @@ onmessage = async ({ data }) => {
     const before = prepare(file, data.options.unit, data.options.up, data.options.scale);
     const reduced = !r.traced; // then no triangle is an original
     const order = reduced ? { whole: true } : sort(r.scan, r.traced);
-    const one = show(before, r.before, r.look ? { skin: skin(before.v, before.f, repaint(before, file.paint, before)) } : {});
+    const one = file.stack ? matched(data.options.unit, data.options.up, data.options.scale) : show(before, r.before, r.look ? { skin: skin(before.v, before.f, repaint(before, file.paint, before)) } : {});
     const two = show(r.mesh, r.after, r.look ? { ...order, skin: skin(r.mesh.v, r.mesh.f, r.look) } : order);
     last = { v: r.mesh.v, f: two.f.slice(), closed: r.after.closed, rgb: r.look?.rgb, scan: r.scan, was: r.traced?.v, real: two.made, options: data.options, lowered: r.lowered };
     const parts = pieces(r.mesh.v, two.f, r.traced?.v || r.mesh.v);

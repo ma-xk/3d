@@ -29,7 +29,10 @@ edges, and the wall thickness view shows what is thinner than a limit you set. I
 a closed model out to an even wall with drain holes; See inside cuts the picture open to check. It reads GLB as well,
 or a ZIP with a scan in it, and it has no slice test. A scan's own colors, whether a picture or a color for each point, are
 kept in the 3MF (as the 3MF materials extension has it) or in an OBJ with a color for each point, and new surface takes
-its color from around it. Reducing triangles uses [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), in
+its color from around it. Compare paints the model by how far it is from the scan, and Select picks a part with a brush or
+a lasso to smooth or delete. Several scans of the same object, opened together, are fitted to each other whichever way each
+one lay, and blended into one; it leaves out a scan that doesn't fit and says when more than one position would do.
+Reducing triangles uses [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), in
 `browser/vendor/`.
 
 ### Tested on real scans
@@ -47,10 +50,10 @@ node tests/real/punch.mjs                           # cuts holes where the surfa
 ```
 
 `browser/tests/score/` grades the engine instead of passing or failing it: it damages, colors, hollows and thickens shapes whose
-right answer is known, and measures how far off each result is. Lower is better, and `best.json` holds the numbers to beat.
+right answer is known, scans them from several sides and puts the scans back together, and measures how far off each result is. Lower is better, and `best.json` holds the numbers to beat.
 
 ```bash
-node tests/score/score.mjs                          # every part; add color, damage, walls or thicker for just one
+node tests/score/score.mjs                          # every part; add color, damage, walls, thicker or together for just one
 node tests/score/score.mjs walls --keep             # makes this run the one to beat
 ```
 

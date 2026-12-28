@@ -115,7 +115,7 @@ export class Viewer {
         if (faces) make(gl.ELEMENT_ARRAY_BUFFER, faces);
         return { vao, n: faces ? faces.length : points.length / 3 };
       };
-      this.sides[side] = { solid: load(mesh.v, mesh.f), rims: load(mesh.rims), skin: mesh.skin ? this.dress(mesh.skin, buffers) : null, made: mesh.made * 3, whole: mesh.whole, buffers, v: mesh.v, f: mesh.f, of: mesh.of };
+      this.sides[side] = { solid: load(mesh.v, mesh.f), rims: load(mesh.rims), skin: mesh.skin ? this.dress(mesh.skin, buffers) : null, made: mesh.made * 3, whole: mesh.whole, always: mesh.always, buffers, v: mesh.v, f: mesh.f, of: mesh.of };
       if (side === 'after') { this.mark(-1); this.setWalls(null); this.setHeat(null); this.choose(null); this.seen = null; }
       this.low = mesh.low;
       this.size = mesh.size;
@@ -582,7 +582,7 @@ export class Viewer {
         paint(0.6, 0.05, 0.42, at[0], at[1]); // --thin and --nearly in style.css
         paint(0.96, 0.78, 0.25, at[1], at[2]);
         paint(0.8, 0.785, 0.765, at[2], at[3]);
-      } else if (this.color && side.skin) {
+      } else if ((this.color || side.always) && side.skin) {
         gl.bindVertexArray(side.skin.vao);
         for (const { image, from: start, n } of side.skin.parts) {
           if (image >= 0) gl.bindTexture(gl.TEXTURE_2D, this.pictures[image] || null);

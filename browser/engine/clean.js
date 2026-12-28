@@ -282,7 +282,7 @@ async function repair(file, options, tell, simplify) {
     }
     const fill = () => fillHoles(v, f, (rim, ids) => (mine ? ids.every((a) => mine.has(a)) : shut(rim, ids)), box, (rim, ids) => o.round && !flat(rim, ids), o.rebuild);
     let filling = fill();
-    if (joined && !copied && filling.boxed && !o.rebuild) { // a flat base is the last resort, so see if it's needed without the joins
+    if (plain && joined && !copied && filling.boxed && !o.rebuild) { // a flat base is the last resort, so see if it's needed without the joins
       const kept = f;
       f = plain;
       const other = fill();

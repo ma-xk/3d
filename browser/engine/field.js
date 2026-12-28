@@ -114,7 +114,8 @@ export function distances(v, f, cell, { most = 9e6, pad = 2, folds = false } = {
 }
 
 /** The surface where the grid's values reach `level`, facing the higher side.
- * One point per cell the surface passes through, in the middle of where it crosses. */
+ * One point per cell the surface passes through, in the middle of where it crosses.
+ * Where a value is NaN nothing is known, and the surface stops. */
 export function surface({ d, dim, from, cell }, level) {
   const [nx, ny, nz] = dim;
   const at = new Int32Array(nx * ny * nz).fill(-1);
@@ -124,9 +125,9 @@ export function surface({ d, dim, from, cell }, level) {
   const pairs = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
   for (let z = 0; z + 1 < nz; z++) for (let y = 0; y + 1 < ny; y++) for (let x = 0; x + 1 < nx; x++) {
     const i = x + nx * (y + ny * z);
-    let low = 0;
-    for (let c = 0; c < 8; c++) if (d[i + corner[c]] < level) low++;
-    if (!low || low === 8) continue;
+    let [low, high] = [0, 0];
+    for (let c = 0; c < 8; c++) { const e = d[i + corner[c]]; if (e < level) low++; else if (e >= level) high++; }
+    if (!low || !high || low + high < 8) continue;
     let [px, py, pz, n] = [0, 0, 0, 0];
     for (const [a, b] of pairs) {
       const p = d[i + corner[a]] - level, q = d[i + corner[b]] - level;
@@ -146,6 +147,7 @@ export function surface({ d, dim, from, cell }, level) {
       if (p === q) continue;
       const [u, w] = [step[(k + 1) % 3], step[(k + 2) % 3]];
       const c = [at[i - u - w], at[i - w], at[i], at[i - u]];
+      if (c[0] < 0 || c[1] < 0 || c[2] < 0 || c[3] < 0) continue;
       if (!p) c.reverse();
       f.push(c[0], c[1], c[2], c[0], c[2], c[3]);
     }

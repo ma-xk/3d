@@ -10,9 +10,11 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { kinds } from './damage.mjs';
 import { names, thin } from './shapes.mjs';
+import { ways } from './together.mjs';
 
-const parts = { color: names, damage: names, walls: names, thicker: [...names, ...thin] };
-const load = { color: () => import('./color.mjs').then((m) => m.color), damage: () => import('./damage.mjs').then((m) => m.damage), walls: () => import('./walls.mjs').then((m) => m.walls), thicker: () => import('./walls.mjs').then((m) => m.thicker) };
+const parts = { color: names, damage: names, walls: names, thicker: [...names, ...thin], together: names.filter((n) => n !== 'ball' && n !== 'box') }; // those two fit in many ways
+const split = { damage: kinds, together: ways }; // big ones, done a piece at a time
+const load = { color: () => import('./color.mjs').then((m) => m.color), damage: () => import('./damage.mjs').then((m) => m.damage), walls: () => import('./walls.mjs').then((m) => m.walls), thicker: () => import('./walls.mjs').then((m) => m.thicker), together: () => import('./together.mjs').then((m) => m.together) };
 const args = process.argv.slice(2);
 if (args[0] === '--one') { // one shape in a process of its own
   const { only, seed, ...options } = JSON.parse(args[3] || '{}');
@@ -21,7 +23,7 @@ if (args[0] === '--one') { // one shape in a process of its own
 }
 const wanted = args.filter((a) => parts[a]);
 const options = args.find((a) => a.startsWith('{')) || '{}';
-const jobs = (wanted.length ? wanted : Object.keys(parts)).flatMap((p) => parts[p].flatMap((n) => (p === 'damage' && !JSON.parse(options).only ? kinds.map((k) => [p, n, JSON.stringify({ ...JSON.parse(options), only: [k] })]) : [[p, n, options]])));
+const jobs = (wanted.length ? wanted : Object.keys(parts)).flatMap((p) => parts[p].flatMap((n) => (split[p] && !JSON.parse(options).only ? split[p].map((k) => [p, n, JSON.stringify({ ...JSON.parse(options), only: [k] })]) : [[p, n, options]])));
 const rows = [];
 const run = async () => { for (let j; (j = jobs.shift());) await new Promise((done) => execFile(process.execPath, [fileURLToPath(import.meta.url), '--one', ...j], { maxBuffer: 1e8 }, (e, said, cried) => { try { rows.push(...JSON.parse(said)); } catch { rows.push({ part: j[0], name: j[1], broke: cried.slice(-400) || String(e) }); } done(); })); };
 await Promise.all(Array.from({ length: +process.env.AT_ONCE || 6 }, run));

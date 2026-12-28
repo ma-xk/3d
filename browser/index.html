@@ -79,6 +79,7 @@
       <details><summary>Will thin parts print?</summary><p>Press Wall thickness and the parts thinner than 1 mm turn purple. You can change the limit to suit your printer, and point at any spot to see how thick it is there. To fix them, open Walls and tick “Make thin walls at least”. The thin parts move outward and the rest stays put.</p></details>
       <details><summary>Can it hollow a model out to save resin?</summary><p>Yes. Open Walls and tick “Hollow it out”. You choose how thick to leave the walls and how many drain holes to make, so resin or powder can get out. Press See inside to look at the result. It only works once every hole is closed.</p></details>
       <details><summary>What if my scan is torn, doubled, or missing a side?</summary><p>Scanmender joins edges that face each other across a gap, and trims a second pass that didn’t line up. If the thing is the same on both sides, it copies what’s missing from the other side. If the surface still cuts through itself, you can have it rebuilt from scratch. It always tells you how much of the surface it made up.</p></details>
+      <details><summary>Can I combine two scans of the same object?</summary><p>Yes. Open them together, or open one and press “Add another scan of it”. Scanmender works out how they fit, whichever way each was lying, takes off the table if it finds one, and blends them into one model. It works best with two or three scans that each go all the way round. Single views from one side share less, so they can end up left out or in the wrong place. Perfectly round or even shapes can fit in more than one way, and it tells you when that happens.</p></details>
       <details><summary>Can I fix just one part of it?</summary><p>Yes. Press Select, then brush over a part or draw around it. You can smooth it, or delete it and have the gap closed. Undo brings it back.</p></details>
       <details><summary>How do I know what it changed?</summary><p>Press Compare. The model turns brown where it stands out from your scan and teal where it’s sunk in, with the distance in millimeters. Gray parts had no scan to compare with.</p></details>
       <details><summary>Can it smooth out a bumpy scan?</summary><p>Yes, if you ask it to. Smoothing evens out small bumps, keeps sharp edges sharp, and tells you the furthest anything moved. It’s off until you turn it on.</p></details>
@@ -121,6 +122,13 @@
         <button type="button" id="teach" class="link" hidden>Or measure something you know</button>
         <button type="button" id="untrue" class="link" hidden>Go back to the file’s size</button>
       </fieldset>
+      <details id="scanbox">
+        <summary>Scans <span id="scancount">one</span></summary>
+        <p id="scanhelp" class="small"></p>
+        <ul id="scans" class="list"></ul>
+        <p id="scandoubt" class="small" hidden></p>
+        <button type="button" id="addscan" class="plain">Add another scan of it</button>
+      </details>
       <details id="holebox">
         <summary>Holes <span id="holecount"></span></summary>
         <label><input type="radio" name="holes" value="small" checked> Close small ones, up to <input type="number" id="span" value="10" min="0" step="any" aria-label="Largest hole to close, in millimeters"> mm</label>

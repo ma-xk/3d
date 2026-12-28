@@ -235,7 +235,7 @@
  },
  "10309203 small": {
   "grade": 1,
-  "crossings": 3050,
+  "crossings": 3049,
   "lost": 1.8578388747734366e-8,
   "stl": true
  },
@@ -397,13 +397,13 @@
  },
  "10379837 all": {
   "grade": 1,
-  "crossings": 34681,
+  "crossings": 36411,
   "lost": 0.018906145582400502,
   "stl": true
  },
  "10379837 small": {
   "grade": 1,
-  "crossings": 2369,
+  "crossings": 2457,
   "lost": 0.02263022067767918,
   "stl": true
  },

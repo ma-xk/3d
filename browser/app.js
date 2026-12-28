@@ -37,6 +37,7 @@ let edits = []; // parts they deleted or smoothed, by their number in `parts`
 const parts = []; // the places those cover, kept out of the undo history because they are big
 let open_ = false; // the model is cut open to look inside
 let kept = 50; // where the divider was before that
+let adding = false; // the next file is another scan of the same thing
 let every = false; // list every hole, not just the widest
 
 function start() {
@@ -46,7 +47,9 @@ function start() {
   worker.onerror = (e) => { e.preventDefault(); worker = null; fail('This page could not start its engine. Try a current version of Chrome, Edge, Firefox or Safari.'); };
 }
 
-function open(name, bytes, now = true, beside = []) {
+/** Opens a scan: `files` holds one, or several of the same object to combine. With
+ * `keep`, they join the scans already here, whose numbers it lists. */
+function open(name, files, now = true, keep = null) {
   start();
   if (name === VASE) document.querySelector('[name=holes][value=all]').checked = true; // show the whole job
   else if (vase) $('choices').reset();
@@ -82,7 +85,7 @@ function open(name, bytes, now = true, beside = []) {
   viewer.set('before', null);
   viewer.set('after', null);
   progress('Reading the file', 0.02);
-  worker.postMessage({ job, name, bytes, beside }, [bytes.buffer]);
+  worker.postMessage({ job, files, keep }, files.map((f) => f.bytes.buffer));
   if (now) reveal();
 }
 
@@ -139,6 +142,7 @@ function opened(o) {
   $('choices').hidden = false;
   sizes();
   viewer.home();
+  scanned();
   $('colorbox').hidden = !o.images;
   if (o.images) viewer.setPictures(o.images).catch(() => {});
   tint(Boolean(o.images));
@@ -147,6 +151,37 @@ function opened(o) {
   if (!vase) $('span').value = small();
   now = look();
   run();
+}
+
+/** The list of scans this one is made of. */
+function scanned() {
+  const all = scan.scans;
+  const in_ = all.filter((s) => s.used).length;
+  $('scancount').textContent = all.length > 1 ? `${in_} combined` : 'one';
+  $('scanhelp').textContent = all.length > 1 ? 'Before shows each scan in its own color, where we matched it.' : 'Scanned the same object twice, say standing up and then on its side? Add the other one and we’ll fit them together.';
+  if (all.length > 1) $('scanbox').open = true;
+  fill($('scans'), all.length < 2 ? [] : all.map((s, i) => {
+    const li = item('li');
+    const name = item('span', `${s.name}${!s.used ? ': didn’t fit' : s.sure ? '' : ': check this one'}`);
+    name.className = 'who';
+    const dot = item('i');
+    dot.style.background = s.used ? `rgb(${s.tint})` : 'none';
+    name.prepend(dot);
+    li.append(name);
+    if (all.length > 2 || !s.used) {
+      const out = item('button', 'Leave out');
+      out.type = 'button';
+      out.className = 'link';
+      out.setAttribute('aria-label', `Leave out ${s.name}`);
+      out.onclick = () => open($('name').textContent, [], true, all.map((_, k) => k).filter((k) => k !== i));
+      li.append(out);
+    }
+    return li;
+  }));
+  const odd = all.filter((s) => s.used && !s.sure);
+  $('scandoubt').hidden = !odd.length && !scan.trouble;
+  if (scan.trouble) $('scanbox').open = true;
+  $('scandoubt').textContent = scan.trouble ? `${scan.trouble} So this is ${all.length > 1 ? 'what you had before' : 'just one of them'}.` : 'We’re not certain where the marked scan goes. It may fit in more than one way, as round or even shapes do, or not match closely. Look at Before to see whether it’s right.';
 }
 
 /** Millimeters for each of the file's own units, as chosen now. */
@@ -722,17 +757,23 @@ function place() {
 /** One scan, or an OBJ with the pictures that belong to it. */
 const take = async (list) => {
   const files = [...list];
-  const main = files.find((f) => /\.(stl|obj|ply|glb|3mf|zip)$/i.test(f.name)) || files[0];
-  if (!main) return;
+  let mains = files.filter((f) => /\.(stl|obj|ply|glb|3mf|zip)$/i.test(f.name)).slice(0, 12);
+  if (!mains.length) mains = files.slice(0, 1);
+  if (!mains.length) return;
   const load = async (f) => new Uint8Array(await f.arrayBuffer());
-  const beside = files.filter((f) => f !== main && /\.(mtl|png|jpe?g|webp)$/i.test(f.name));
-  open(main.name, await load(main), true, await Promise.all(beside.map(async (f) => [f.name, await load(f)])));
+  const beside = files.filter((f) => !mains.includes(f) && /\.(mtl|png|jpe?g|webp)$/i.test(f.name));
+  const more = adding;
+  adding = false;
+  const got = await Promise.all(mains.map(async (f) => ({ name: f.name, bytes: await load(f), beside: await Promise.all(beside.map(async (b) => [b.name, await load(b)])) })));
+  if (more && scan) open($('name').textContent, got, true, scan.scans.map((_, i) => i));
+  else open(mains[0].name, got);
 };
-for (const b of [...document.querySelectorAll('.pick'), $('another')]) b.onclick = () => { $('file').value = ''; $('file').click(); };
+for (const b of [...document.querySelectorAll('.pick'), $('another')]) b.onclick = () => { adding = false; $('file').value = ''; $('file').click(); };
 $('file').onchange = () => take($('file').files);
-for (const b of document.querySelectorAll('.sample')) b.onclick = () => (example || (vase && scan) ? reveal() : open(VASE, sample()));
+for (const b of document.querySelectorAll('.sample')) b.onclick = () => (example || (vase && scan) ? reveal() : open(VASE, [{ name: VASE, bytes: sample(), beside: [] }]));
 $('split').oninput = place;
 $('home').onclick = () => viewer.home();
+$('addscan').onclick = () => { adding = true; $('file').value = ''; $('file').click(); };
 $('closeall').onclick = () => { document.querySelector('[name=holes][value=all]').checked = true; picks = []; changed(); };
 $('rewrap').onclick = () => { $('rebuild').checked = true; changed(); };
 $('offground').onclick = () => { $('floorbox').open = true; $('floor').click(); };
@@ -870,5 +911,5 @@ new IntersectionObserver((seen, watch) => {
   watch.disconnect();
   if (scan || busy || $('name').textContent) return;
   example = true;
-  open(VASE, sample(), false);
+  open(VASE, [{ name: VASE, bytes: sample(), beside: [] }], false);
 }, { rootMargin: '500px' }).observe($('demo'));
