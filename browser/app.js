@@ -963,7 +963,8 @@ const vaseFile = () => { const bytes = sample(); return [{ name: VASE, file: new
 /** One scan, or an OBJ with the pictures that belong to it. */
 const take = async (list) => {
   const files = [...list];
-  let mains = files.filter((f) => /\.(stl|obj|ply|glb|3mf|zip)$/i.test(f.name)).slice(0, 12);
+  let mains = files.filter((f) => /\.(stl|obj|ply|glb|3mf|zip|xyz|pts|asc)$/i.test(f.name)).slice(0, 12);
+  if (!mains.length) mains = files.filter((f) => /\.(txt|csv)$/i.test(f.name)).slice(0, 12); // point clouds too, unless they came along with a scan
   const project = files.find((f) => /\.scanmender$/i.test(f.name));
   if (project) mains = [project];
   if (!mains.length) mains = files.slice(0, 1);

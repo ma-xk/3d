@@ -35,7 +35,7 @@
       <p>Scanmender closes the holes in a 3D scan, clears away the junk and saves a clean 3MF, ready for your slicer.</p>
       <p class="go"><button class="main pick">Repair a scan</button> <button class="link sample">Try a broken one</button></p>
       <p>No installs. No accounts. Your scan stays on your device.</p>
-      <p class="small">STL, OBJ, PLY, GLB, 3MF, or a ZIP with one inside. <span class="mouse">You can also drop a file anywhere on this page.</span></p>
+      <p class="small">STL, OBJ, PLY, GLB, 3MF, a point cloud, or a ZIP with one inside. <span class="mouse">You can also drop a file anywhere on this page.</span></p>
     </div>
     <figure>
       <div id="bust">
@@ -82,6 +82,7 @@
       <details><summary>Does it know my printer?</summary><p>Tell it whether you print with filament, resin or powder and how big your printer is, under Your printer. It sets the wall and drain hole sizes to common starting points and says if the model doesn’t fit. Your printer’s own guide has the exact numbers.</p></details>
       <details><summary>Can I save my work and come back to it?</summary><p>Yes. Press Save project. You get one file with your scans and every choice you made, and it stays on your device. Open it here later to carry on. Nothing is kept on our side, so keep the file.</p></details>
       <details><summary>What if my scan is torn, doubled, or missing a side?</summary><p>Scanmender joins edges that face each other across a gap, and trims a second pass that didn’t line up. If the thing is the same on both sides, it copies what’s missing from the other side. If the surface still cuts through itself, you can have it rebuilt from scratch. It always tells you how much of the surface it made up.</p></details>
+      <details><summary>Can it open a point cloud?</summary><p>Yes. A point cloud is what a scanner records first: a lot of dots in space, with no surface between them. Open one as PLY, OBJ, XYZ, PTS, ASC, CSV or TXT, and Scanmender joins the dots into a surface, keeps their colors, and leaves holes where dots are missing, to be closed like any others. Walls thinner than about three times the space between dots can blur into one. It can’t open LAS or E57 files, so save those as PLY or XYZ first.</p></details>
       <details><summary>Can I combine two scans of the same object?</summary><p>Yes. Open them together, or open one and press “Add another scan of it”. Scanmender works out how they fit, whichever way each was lying, takes off the table if it finds one, and blends them into one model. It works best with two or three scans that each go all the way round. Single views from one side share less, so they can end up left out or in the wrong place. Perfectly round or even shapes can fit in more than one way, and it tells you when that happens.</p></details>
       <details><summary>What if two scans don’t line up?</summary><p>Press “Line up” next to the scan and click the same three or more spots on both, like a nose, an ear and a chipped edge. You don’t have to be exact. Scanmender starts from your points and fits the surfaces closely from there. If the scans hardly overlap, your points decide.</p></details>
       <details><summary>Can I fix just one part of it?</summary><p>Yes. Press Select, then brush over a part or draw around it. You can smooth it, or delete it and have the gap closed. Undo brings it back.</p></details>
@@ -90,7 +91,7 @@
       <details><summary>My scan has the table in it. Can that go?</summary><p>Yes. Scanmender can find the floor or table, slice it off and close the cut with a flat base. You can also set the height yourself.</p></details>
       <details><summary>Can it bring back detail my scanner missed?</summary><p>No. It carries the curve around a hole on across the gap, so a hole in a rounded head comes out rounded. It can’t know there was a nose there.</p></details>
       <details><summary>How big can a scan be?</summary><p>That depends on your device’s memory. On a desktop Mac, half of our test scans took under five seconds, and the biggest, with 2.8 million triangles, took about 40.</p></details>
-      <details><summary>What if my file has no units?</summary><p>STL, OBJ and PLY files don’t say. Scanmender makes its best guess, shows you the size in millimeters and lets you change it. If you know how long one part really is, measure that part, type its length, and the whole scan is resized to match.</p></details>
+      <details><summary>What if my file has no units?</summary><p>STL, OBJ, PLY and point cloud files don’t say. Scanmender makes its best guess, shows you the size in millimeters and lets you change it. If you know how long one part really is, measure that part, type its length, and the whole scan is resized to match.</p></details>
       <details><summary>Has it been tested on real scans?</summary><p>Yes, on 36 that other people made with phones, cameras and scanners. With every hole closed, 33 came out ready and three didn’t. We haven’t printed any of them yet. <a href="https://github.com/ma-xk/3d/blob/browser/browser/tests/real/RESULTS.md">See every result, failures included</a>.</p></details>
       <details><summary>Will it definitely print?</summary><p>No program can promise that. It can show you where walls are thin and whether it fits your printer, but supports are up to you and your slicer.</p></details>
       <details><summary>Does it keep color or texture?</summary><p>Yes, if the scan has them. The 3MF keeps the picture or the colors from your scan, and new surface takes its color from around it. Slicers differ in what they show, so there’s a color OBJ too. If your OBJ came with an MTL file and pictures, open them together, or open the ZIP they came in. An STL can’t hold color.</p></details>
@@ -235,7 +236,7 @@
   </div>
 </section>
 </main>
-<input type="file" id="file" accept=".scanmender,.stl,.obj,.ply,.glb,.3mf,.zip,.mtl,.png,.jpg,.jpeg,.webp" multiple hidden>
+<input type="file" id="file" accept=".scanmender,.stl,.obj,.ply,.glb,.3mf,.xyz,.pts,.asc,.csv,.txt,.zip,.mtl,.png,.jpg,.jpeg,.webp" multiple hidden>
 <section id="report" hidden>
   <div>
     <h2>What we checked</h2>

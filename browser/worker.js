@@ -40,8 +40,8 @@ async function unpack(name, bytes) {
   let files;
   try { files = await unzip(bytes); } catch { throw new ReadError('This ZIP file is damaged or incomplete.'); }
   const names = [...files.keys()].filter((n) => !/(^|\/)(\.|__MACOSX)/.test(n));
-  const main = ['glb', 'obj', '3mf', 'ply', 'stl'].map((end) => names.find((n) => n.toLowerCase().endsWith(`.${end}`))).find(Boolean);
-  if (!main) throw new ReadError('There is no STL, OBJ, PLY, 3MF or GLB file in this ZIP.');
+  const main = ['glb', 'obj', '3mf', 'ply', 'stl', 'xyz', 'pts', 'asc'].map((end) => names.find((n) => n.toLowerCase().endsWith(`.${end}`))).find(Boolean);
+  if (!main) throw new ReadError('There is no STL, OBJ, PLY, 3MF, GLB or XYZ file in this ZIP.');
   const beside = [];
   for (const n of names) if (/\.(mtl|png|jpe?g|webp)$/i.test(n)) beside.push([n, await files.get(n)()]);
   return [main, await files.get(main)(), beside];
@@ -139,7 +139,7 @@ onmessage = async ({ data }) => {
       try {
         for (const one of files) {
           const [name, bytes, more] = /\.zip$/i.test(one.name) ? await unpack(one.name, one.bytes) : [one.name, one.bytes, one.beside];
-          const got = { ...(await read(name, bytes, more)), name: one.name.replace(/\.\w+$/, ''), id: one.id };
+          const got = { ...(await read(name, bytes, more, (x) => postMessage({ job, progress: 'Joining the dots', done: 0.03 + 0.4 * x }))), name: one.name.replace(/\.\w+$/, ''), id: one.id };
           if (got.paint) {
             postMessage({ job, progress: 'Reading the colors', done: 0.03 });
             try { await develop(got.paint); } catch { got.paint = null; got.notes.push('The scan’s picture couldn’t be opened, so its colors are left out.'); }

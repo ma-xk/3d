@@ -1,9 +1,12 @@
 // Reads STL, OBJ, PLY, 3MF and GLB. The shape comes back as points and triangles.
+// A PLY or OBJ with only points in it, or a text file of them, is a point cloud, and
+// its dots are joined into triangles here.
 // Color, if there is any, comes back as `paint`, corner by corner:
 //   rgb     three numbers from 0 to 255 for each corner, or null
 //   uv      where each corner is on its picture, from the top left, or null
 //   image   which picture each triangle uses, or -1
 //   images  [{ bytes, type }], still packed as PNG or JPEG
+import { joinDots } from './dots.js';
 import { unzip } from './zip.js';
 
 export const UNITS = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8, um: 0.001 };
@@ -14,21 +17,33 @@ export class ReadError extends Error {}
 const text = (bytes) => new TextDecoder().decode(bytes);
 
 /** Returns { v, f, unit, soup, notes, paint }. unit is null when the file has none.
- * `beside` holds files that came with it, as [name, bytes], for an OBJ's pictures. */
-export async function read(name, bytes, beside = []) {
+ * `beside` holds files that came with it, as [name, bytes], for an OBJ's pictures.
+ * `tell` hears how far along the joining of dots is, from 0 to 1. */
+export async function read(name, bytes, beside = [], tell = () => {}) {
   const kind = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
-  const reader = { stl, obj, ply, '3mf': threeMF, glb }[kind];
-  if (!reader) throw new ReadError('Use an STL, OBJ, PLY, 3MF or GLB file.');
+  const reader = { stl, obj, ply, '3mf': threeMF, glb, xyz: list, pts: list, asc: list, csv: list, txt: list }[kind];
+  if (!reader) throw new ReadError(/^(las|laz|e57|pcd|ptx)$/.test(kind) ? `We can’t open ${kind.toUpperCase()} point clouds. Save it as PLY or XYZ instead.` : 'Use an STL, OBJ, PLY, 3MF, GLB or XYZ file.');
   if (!bytes.length) throw new ReadError('The file is empty.');
   let out;
   try {
-    out = await reader(bytes, beside);
+    out = await reader(bytes, beside, kind);
   } catch (e) {
     if (e instanceof ReadError) throw e;
     throw new ReadError(`This ${kind.toUpperCase()} file is damaged or incomplete.`);
   }
-  const mesh = { unit: null, soup: false, notes: [], paint: null, ...out, kind };
-  if (!mesh.f.length) throw new ReadError('The file has no triangles. If it is a point cloud, turn it into a mesh in your scanning app first.');
+  const { dots, ...rest } = out;
+  const mesh = { unit: null, soup: false, notes: [], paint: null, ...rest, kind };
+  if (dots) {
+    const many = (dots.v.length / 3).toLocaleString('en-US');
+    if (!dots.v.length) throw new ReadError('The file has no triangles or points in it.');
+    const joined = joinDots(dots, { tell });
+    if (!joined) throw new ReadError(`This file is a point cloud, and its ${many} ${dots.v.length === 3 ? 'dot doesn’t' : 'dots don’t'} make a surface.`);
+    mesh.v = joined.v;
+    mesh.f = joined.f;
+    mesh.paint = joined.rgb && { rgb: joined.rgb, uv: null, image: null, images: [] };
+    mesh.notes = [`This is a point cloud: ${many} dots with no surface between them. We joined them into one. Where dots are missing, it has holes to close.`];
+  }
+  if (!mesh.f.length) throw new ReadError('The file has no triangles in it.');
   const nv = mesh.v.length / 3;
   let bad = 0;
   const good = [];
@@ -78,6 +93,7 @@ function obj(bytes, beside) {
   const ink = new Numbers(); // colors written after the points, as many scanners do
   const vt = new Numbers();
   const ft = new Numbers();
+  const vn = new Numbers();
   const image = new Numbers();
   const pictures = [];
   let library = '';
@@ -89,7 +105,7 @@ function obj(bytes, beside) {
       const p = line.trim().split(/\s+/);
       v.push(+p[1], +p[2], +p[3]);
       if (p.length >= 7) { while (ink.n < v.n - 3) ink.push(NaN); ink.push(+p[4], +p[5], +p[6]); }
-    } else if (line.startsWith('vt ')) { const p = line.trim().split(/\s+/); vt.push(+p[1], 1 - p[2]); } else if (line.startsWith('usemtl')) use = material(line.slice(6).trim()); else if (line.startsWith('mtllib')) library = line.slice(6).trim(); else if (line.startsWith('f ') || line.startsWith('f\t')) {
+    } else if (line.startsWith('vn ')) { const p = line.trim().split(/\s+/); vn.push(+p[1], +p[2], +p[3]); } else if (line.startsWith('vt ')) { const p = line.trim().split(/\s+/); vt.push(+p[1], 1 - p[2]); } else if (line.startsWith('usemtl')) use = material(line.slice(6).trim()); else if (line.startsWith('mtllib')) library = line.slice(6).trim(); else if (line.startsWith('f ') || line.startsWith('f\t')) {
       const corners = line.trim().split(/\s+/).slice(1);
       const ids = corners.map((x) => { const i = parseInt(x, 10); return i > 0 ? i - 1 : v.n / 3 + i; });
       if (ids.some((i) => !(i >= 0))) throw new ReadError('The file has triangles that point at corners that do not exist.');
@@ -97,6 +113,7 @@ function obj(bytes, beside) {
       for (let k = 2; k < ids.length; k++) { f.push(ids[0], ids[k - 1], ids[k]); if (at) { ft.push(at[0], at[k - 1], at[k]); image.push(use); } }
     }
   });
+  if (!f.n) { while (ink.n && ink.n < v.n) ink.push(NaN); return { v: v.done(), f: [], dots: cloud(v.done(), vn.n === v.n ? vn.done() : null, ink.n ? ink.done() : null) }; }
   const faces = Uint32Array.from(f.done());
   const plain = (name) => name.replace(/^.*[\\/]/, '').toLowerCase();
   const pick = (name) => beside.find(([n]) => plain(n) === plain(name));
@@ -128,6 +145,42 @@ function obj(bytes, beside) {
   }
   if (!paint && vt.n && library) notes.push('This OBJ keeps its colors in other files. To keep them, open the OBJ together with its MTL file and pictures, or the ZIP they came in.');
   return { v: v.done(), f: faces, paint, notes };
+}
+
+/** A cloud's dots, which way each faces and its color, from 0 to 255, if they have any
+ * worth keeping. */
+function cloud(v, n, ink, by = 0) {
+  if (!ink) return { v, n, rgb: null };
+  const top = ink.reduce((m, x) => (x > m ? x : m), 0);
+  const scale = by || (top > 1 ? 1 : 255);
+  const dull = ink.every((x, i) => x === ink[i % 3]);
+  return { v, n, rgb: dull ? null : ink.map((x) => (Number.isFinite(x) ? x * scale : 190)) };
+}
+
+/** A text file with a dot on each line: where it is, then its color, which way it
+ * faces or how bright it was, in any order and told apart by what the numbers are. */
+function list(bytes, beside, kind) {
+  const all = new Numbers();
+  let wide = 0;
+  forLines(bytes, (line) => {
+    const p = line.trim().split(/[\s,;]+/).map((x) => (x ? +x : NaN));
+    if (p[p.length - 1] !== p[p.length - 1]) p.pop(); // the line ended with a comma
+    if (p.length < 3 || p.some((x) => !Number.isFinite(x))) return; // a heading, or how many there are
+    wide ||= Math.min(p.length, 16);
+    if (p.length < wide) return;
+    all.push(...p.slice(0, wide));
+  });
+  if (!all.n) throw new ReadError('We couldn’t find any points in this file. Each line should start with three numbers.');
+  const count = all.n / wide;
+  const take = (c) => { const out = new Float64Array(3 * count); for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) out[3 * i + k] = all.a[wide * i + c + k]; return out; };
+  let [n, ink] = [null, null];
+  for (let c = kind === 'pts' ? 4 : 3; c + 3 <= wide;) {
+    const x = take(c);
+    let [unit, tone] = [0, 0];
+    for (let i = 0; i < x.length; i += 3) { if (Math.abs(Math.hypot(x[i], x[i + 1], x[i + 2]) - 1) < 0.02) unit++; if (Math.min(x[i], x[i + 1], x[i + 2]) >= 0 && Math.max(x[i], x[i + 1], x[i + 2]) <= 255) tone++; }
+    if (!n && unit > 0.95 * count) { n = x; c += 3; } else if (!ink && tone === count) { ink = x; c += 3; } else c++;
+  }
+  return { v: take(0), f: [], dots: cloud(take(0), n, ink) };
 }
 
 /** Colors by point, laid out by corner. */
@@ -171,12 +224,14 @@ function ply(bytes) {
   }
   let v = new Float64Array(0);
   let ink = null;
+  let ways = null;
   let by = 1;
   const f = new Numbers();
   const tone = (name) => ['red', 'green', 'blue'].indexOf(name.replace(/^diffuse_/, ''));
   for (const part of parts) {
     if (part.name === 'vertex') {
       v = new Float64Array(3 * part.n);
+      if (part.props.some((p) => p.name === 'nx')) ways = new Float64Array(3 * part.n);
       const red = part.props.find((p) => tone(p.name) === 0);
       if (red) { ink = new Float64Array(3 * part.n); by = { Float32: 255, Float64: 255, Uint16: 1 / 257 }[kinds[red.type]] || 1; }
     }
@@ -187,6 +242,7 @@ function ply(bytes) {
           const k = part.name === 'vertex' ? 'xyz'.indexOf(p.name) : -1;
           if (k !== -1) v[3 * i + k] = x;
           else if (ink && part.name === 'vertex' && tone(p.name) !== -1) ink[3 * i + tone(p.name)] = x;
+          else if (ways && part.name === 'vertex' && 'nx ny nz'.includes(p.name)) ways[3 * i + 'xyz'.indexOf(p.name[1])] = x;
           continue;
         }
         const n = take(p.count);
@@ -197,6 +253,7 @@ function ply(bytes) {
       }
     }
   }
+  if (!f.n) return { v, f: [], dots: cloud(v, ways, ink, by) };
   const faces = Uint32Array.from(f.done());
   // Some programs write a color on every point and leave it all white or all black.
   const plain = ink && ink.every((x, i) => x === ink[i % 3]) && ink[0] === ink[1] && ink[1] === ink[2] && (ink[0] === 0 || ink[0] * by === 255);

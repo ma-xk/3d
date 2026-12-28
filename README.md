@@ -27,7 +27,9 @@ doesn't line up is trimmed to the holes in the first, and a wide hole is copied 
 A surface that still cuts through itself can be wrapped in a new one. Smoothing (off unless asked for) evens out bumps and keeps sharp
 edges, and the wall thickness view shows what is thinner than a limit you set. It can make thin walls thicker, and hollow
 a closed model out to an even wall with drain holes; See inside cuts the picture open to check. It reads GLB as well,
-or a ZIP with a scan in it, and it has no slice test. A scan's own colors, whether a picture or a color for each point, are
+or a ZIP with a scan in it, and it has no slice test. It opens point clouds too (a PLY or OBJ with no triangles, or XYZ, PTS,
+ASC, CSV or TXT; not LAS or E57): it joins the dots into a surface, keeps their colors, and leaves holes where dots are
+missing. Walls thinner than about three times the space between dots can blur into one. A scan's own colors, whether a picture or a color for each point, are
 kept in the 3MF (as the 3MF materials extension has it) or in an OBJ with a color for each point, and new surface takes
 its color from around it. Compare paints the model by how far it is from the scan, and Select picks a part with a brush or
 a lasso to smooth or delete. Several scans of the same object, opened together, are fitted to each other whichever way each
@@ -144,7 +146,7 @@ is still wrong.
 - Self-intersections are counted, not repaired. Big fills can add some; slicers usually merge them.
 - Not checked: wall thickness, overhangs and supports, fit on your printer's bed, accuracy against the real object.
 - One object per 3MF, geometry only (no color, textures, or print settings). No automatic orientation.
-- Point clouds and scanner project files are not supported; export a mesh from the scanner software first.
+- Point clouds and scanner project files are not supported here (the browser version opens point clouds); export a mesh from the scanner software first.
 
 ## Development
 

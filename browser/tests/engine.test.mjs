@@ -93,7 +93,7 @@ test('3MF units, parts, mirrored parts and models split over files, as Bambu Stu
 });
 
 test('files that cannot work say why', async () => {
-  const cases = [['a.stl', new Uint8Array(0), /empty/], ['a.fbx', 'x', /STL, OBJ/], ['a.stl', stl().subarray(0, 200), /damaged/], ['a.stl', 'hello', /damaged/], ['a.obj', 'v 0 0 0\nv 1 0 0\n', /point cloud/], ['a.obj', 'v 0 0 0\nf 1 2 3', /do not exist/], ['a.3mf', 'nope', /not a 3MF/], ['a.glb', 'nope', /damaged/], ['a.ply', 'ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nend_header\n1', /damaged/], ['a.obj', 'v nan 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3', /impossible/]];
+  const cases = [['a.stl', new Uint8Array(0), /empty/], ['a.fbx', 'x', /STL, OBJ/], ['a.stl', stl().subarray(0, 200), /damaged/], ['a.stl', 'hello', /damaged/], ['a.obj', 'v 0 0 0\nv 1 0 0\n', /point cloud, and its 2 dots/], ['a.obj', 'v 0 0 0\nf 1 2 3', /do not exist/], ['a.3mf', 'nope', /not a 3MF/], ['a.glb', 'nope', /damaged/], ['a.ply', 'ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nend_header\n1', /damaged/], ['a.obj', 'v nan 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3', /impossible/]];
   for (const [name, data, why] of cases) await assert.rejects(open(name, data), (e) => e instanceof ReadError && why.test(e.message), name + ' ' + why);
 });
 
