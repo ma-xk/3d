@@ -7,6 +7,7 @@ import * as fix from './repair.js';
 import { ReadError, UNITS, UNIT_NAMES, threeMF } from './read.js';
 import { hollow } from './hollow.js';
 import { repaint, sameColors } from './paint.js';
+import { removeSpots, smoothSpots, spotPoints } from './pick.js';
 import { rebuild } from './rebuild.js';
 import { smallHole } from './small.js';
 import { bridge, trimLayers } from './stitch.js';
@@ -36,6 +37,7 @@ export const DEFAULTS = {
   up: null, // which way in the scan is up: [x, y, z]
   cut: 0, // mm to slice off the bottom, once it is upright
   picks: [], // choices for single holes: { center, span, close }, in mm
+  edits: [], // parts to delete or smooth: { kind, spots, loose }, with spots placed as in the file
   drops: [], // loose pieces to take out, each given by one of its points
 };
 
@@ -90,14 +92,14 @@ function outline(v, ids) {
 
 /** Smooths, then puts back any spot where that made the surface cut through
  * itself. Spots that already did are left alone. Null if that can't be done. */
-function even(v, f, strength, long, still) {
-  const was = countCrossings(v, f, { seconds: 8 });
+function even(v, f, strength, long, still, make = smooth) {
+  const was = countCrossings(Float64Array.from(v, Math.fround), f, { seconds: 8 });
   if (!was) return null; // out of time, and it isn't worth a risk
   const nv = v.length / 3;
   const back = new Uint8Array(nv);
   const keep = (bad) => bad.forEach((x, t) => { if (x) for (let k = 0; k < 3; k++) back[f[3 * t + k]] = 1; });
   if (was.count) keep(fix.spread(f, nv, fix.spread(f, nv, was.hit)));
-  const want = smooth(v, f, strength, long, still);
+  const want = make(v, f, strength, long, still);
   for (let round = 0; ; round++) {
     const moved = Float64Array.from(want, (x, i) => Math.fround(back[(i / 3) | 0] ? v[i] : x)); // as the file will have it
     const now = countCrossings(moved, f, { seconds: 8 });
@@ -134,8 +136,29 @@ async function repair(file, options, tell, simplify) {
   o.holes ??= smallHole(before.size);
   const whole = { v, f }; // every triangle of the file, in its order, which is how the colors are kept
   const floor = o.cut > 0 ? before.low[2] + o.cut : null;
+  const edits = o.edits.map((e) => { const spots = e.spots.map((x) => x * UNITS[unit] * o.scale); return { ...e, spots: o.up ? turnUp(spots, o.up) : spots }; });
   if (o.scale !== 1) step('Size', `Scaled by ${+o.scale.toPrecision(3)} to match the real length you typed.`);
   if (o.up && o.up[2] !== 1) step('Upright', 'Turned the scan so that the side you chose is at the bottom.');
+  const gone = edits.filter((e) => e.kind === 'delete');
+  const brink = new Set(); // points along the edge of what was deleted
+  const place = (i) => `${v[3 * i]},${v[3 * i + 1]},${v[3 * i + 2]}`;
+  if (gone.length) {
+    const had = f.length / 3;
+    const was = f;
+    for (const e of gone) f = removeSpots(v, f, e.spots, Math.max(...before.size), e.loose);
+    const stays = new Uint8Array(v.length / 3);
+    const rims = new Uint8Array(v.length / 3); // edges the scan already had don't count
+    f.forEach((a) => { stays[a] = 1; });
+    let k = 0;
+    for (let t = 0; t < was.length; t += 3) {
+      if (was[t] === f[k] && was[t + 1] === f[k + 1] && was[t + 2] === f[k + 2]) k += 3;
+      else for (let j = 0; j < 3; j++) rims[was[t + j]] = 1;
+    }
+    for (let i = 0; i < rims.length; i++) if (rims[i] && stays[i]) brink.add(place(i));
+    if (!f.length) throw new ReadError('That deletes the whole scan. Undo it, or select less.');
+    ({ v, f } = fix.compact(v, f));
+    step('Deleted', `Took out the ${many(had - f.length / 3, 'triangle')} you selected.`, had > f.length / 3);
+  }
   if (floor !== null) {
     const cut = slice(v, f, floor);
     if (!cut.f.length) throw new ReadError('That cut takes away the whole scan. Cut off less.');
@@ -217,7 +240,8 @@ async function repair(file, options, tell, simplify) {
     }
     return t;
   };
-  const shut = (rim, ids) => flat(rim, ids) || (chosen(o.picks, rim)?.close ?? rim.span <= o.holes);
+  const ours = (ids) => brink.size > 0 && o.holes > 0 && ids.filter((i) => brink.has(place(i))).length > 0.5 * ids.length; // what was deleted gets closed over, however wide
+  const shut = (rim, ids) => flat(rim, ids) || (chosen(o.picks, rim)?.close ?? (rim.span <= o.holes || ours(ids)));
   const any = o.holes > 0 || floor !== null || o.picks.some((p) => p.close);
   const close = (list) => {
     if (floor !== null) {
@@ -370,6 +394,7 @@ async function repair(file, options, tell, simplify) {
   }
 
   let traced = skin ? null : { v, f }; // the points where the scan had them, to tell its own triangles from ours
+  const onFloor = (i) => floor !== null && Math.abs(v[3 * i + 2] - floor) <= ON;
   let rough = false; // smoothing was asked for and couldn't be done
   if (STRENGTHS[o.smooth]) {
     tell('Smoothing', 0.65);
@@ -387,6 +412,29 @@ async function repair(file, options, tell, simplify) {
     }
   }
 
+  let stuck = 0; // selections that couldn't be smoothed
+  const soft = edits.filter((e) => e.kind === 'smooth');
+  if (soft.length) {
+    tell('Smoothing your selection', 0.655);
+    const long = Math.max(...bounds(v, f).size);
+    const was = bounds(v, f).size;
+    let [points, far] = [0, 0];
+    for (const e of soft) {
+      const yes = spotPoints(traced ? traced.v : v, f, e.spots, long, e.loose || !traced);
+      if (floor !== null) for (let i = 0; i < yes.length; i++) if (onFloor(i)) yes[i] = 0;
+      const n1 = yes.reduce((s, x) => s + x, 0);
+      if (!n1) continue;
+      const done = even(v, f, null, long, null, (v1, f1) => smoothSpots(v1, f1, yes, long));
+      if (!done) { stuck++; continue; }
+      v = done.moved;
+      points += n1;
+      far = Math.max(far, done.most);
+    }
+    const size = bounds(v, f).size;
+    if (size.some((x, k) => Math.abs(x - was[k]) > 0.01)) { grew = true; wanted = wanted.map((x, k) => x + size[k] - was[k]); }
+    step('Smoothed parts', points ? `Evened out the ${soft.length > 1 ? `${soft.length} parts` : 'part'} you selected. Nothing moved more than ${mm(far)} mm.` : 'Left as they were.', points > 0);
+  }
+
   if (o.target && f.length / 3 > o.target && simplify) {
     tell('Reducing triangles', 0.66);
     const from = f.length / 3;
@@ -398,8 +446,8 @@ async function repair(file, options, tell, simplify) {
     traced = null;
     step('Fewer triangles', `Went from ${n(from)} to ${n(f.length / 3)}.`);
   }
-  const onFloor = (i) => floor !== null && Math.abs(v[3 * i + 2] - floor) <= ON;
   const notes = [];
+  if (stuck) notes.push('We couldn’t smooth a part you selected without making the surface cut through itself. Try selecting a little less.');
   if (o.thicken > 0) {
     tell('Thickening thin walls', 0.68);
     const share = (x) => (x === 0 ? 'None' : x < 0.001 ? 'Under 0.1%' : `${(100 * x).toFixed(x < 0.1 ? 1 : 0)}%`);
@@ -434,6 +482,7 @@ async function repair(file, options, tell, simplify) {
     }
   }
   let look = null;
+  let lowered = 0;
   if (o.color && file.paint) {
     tell('Putting the colors back', 0.72);
     look = repaint(whole, file.paint, traced || { v, f }, !traced);
@@ -442,6 +491,7 @@ async function repair(file, options, tell, simplify) {
   if (o.bed) {
     const low = bounds(v, f).lo[2];
     v = v.map((x, i) => (i % 3 === 2 ? x - low : x));
+    lowered = low;
     step('On the bed', `Moved it ${low > 0 ? 'down' : 'up'} ${mm(Math.abs(low))} mm so that it stands at zero.`, low !== 0);
   }
 
@@ -482,7 +532,7 @@ async function repair(file, options, tell, simplify) {
 
   tell('Done', 1);
   return { stitched: Boolean(joined || layers || copied),
-    ready: checks.every((c) => c.ok), before, after, steps, checks, left, invented, bytes, scan, traced, look,
+    ready: checks.every((c) => c.ok), before, after, steps, checks, left, invented, bytes, scan, traced, look, lowered,
     rebuilt: skin,
     base: after.area ? base.area / after.area : 0,
     holes: holes.sort((a, b) => b.span - a.span),

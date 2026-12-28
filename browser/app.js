@@ -30,6 +30,11 @@ let past = [];
 let future = [];
 let thin = false; // the model is painted by thickness
 let found = null; // and what that showed
+let hot = false; // the model is painted by how far it is from the scan
+let warm = null; // and what that showed
+let picking = false; // they are selecting part of it
+let edits = []; // parts they deleted or smoothed, by their number in `parts`
+const parts = []; // the places those cover, kept out of the undo history because they are big
 let open_ = false; // the model is cut open to look inside
 let kept = 50; // where the divider was before that
 let every = false; // list every hole, not just the widest
@@ -52,11 +57,12 @@ function open(name, bytes, now = true, beside = []) {
   scan = result = floor = null;
   picks = [];
   drops = [];
+  edits = [];
+  parts.length = 0;
   scale = 1;
   sizing = false;
   shown = null;
-  tape(false);
-  paint(false);
+  only('');
   slit(false);
   past = [];
   future = [];
@@ -120,6 +126,8 @@ function receive(data) {
   else if (data.obj) save(new Blob([data.obj], { type: 'model/obj' }), 'color', 'obj');
   else if (data.stl) save(new Blob([data.stl], { type: 'model/stl' }), 'clean', 'stl');
   else if (data.walls) painted(data.walls);
+  else if (data.heat) heated(data.heat);
+  else if (data.edit) edited(data.edit);
   else if (data.floor !== undefined) foundFloor(data.floor);
   else progress(data.progress, data.done);
 }
@@ -163,7 +171,7 @@ function sizes(size) {
 const RULES = ['unit', 'span', 'target', 'down', 'cut', 'smooth', 'thickto', 'wall', 'drains', 'drainwide'];
 const TICKS = ['specks', 'bed', 'fewer', 'round', 'thicken', 'hollow', 'rebuild', 'color'];
 function look() {
-  return { rule: document.querySelector('[name=holes]:checked').value, picks, drops, floor, scale, note: $('floornote').hidden ? '' : $('floornote').textContent, ...Object.fromEntries([...RULES.map((id) => [id, $(id).value]), ...TICKS.map((id) => [id, $(id).checked])]) };
+  return { rule: document.querySelector('[name=holes]:checked').value, picks, drops, edits, floor, scale, note: $('floornote').hidden ? '' : $('floornote').textContent, ...Object.fromEntries([...RULES.map((id) => [id, $(id).value]), ...TICKS.map((id) => [id, $(id).checked])]) };
 }
 
 function put(s) {
@@ -171,7 +179,7 @@ function put(s) {
   $('down').querySelector('[value=floor]').hidden = !s.floor;
   for (const id of RULES) $(id).value = s[id];
   for (const id of TICKS) $(id).checked = s[id];
-  ({ picks, drops, floor, scale } = s);
+  ({ picks, drops, edits, floor, scale } = s);
   $('floornote').hidden = !s.note;
   $('floornote').textContent = s.note;
   slide();
@@ -251,6 +259,7 @@ function run() {
     cut: Math.max(0, +$('cut').value || 0),
     picks,
     drops,
+    edits: edits.map((i) => parts[i]),
     round: $('round').checked,
     smooth: $('smooth').value,
     rebuild: $('rebuild').checked,
@@ -313,7 +322,9 @@ function cleaned(r) {
   $('wallnote').hidden = !walls.length;
   $('wallnote').textContent = walls.map((s) => s.text).join(' ');
   if (thin) measureWalls();
-  for (const id of ['tags', 'line', 'split', 'key']) $(id).hidden = false;
+  if (hot) measureHeat();
+  for (const id of ['tags', 'key']) $(id).hidden = false;
+  for (const id of ['line', 'split']) $(id).hidden = picking;
   $('report').hidden = example;
   place();
 
@@ -420,12 +431,136 @@ function drop(which) {
   changed();
 }
 
+/** One tool at a time: closes the others. */
+function only(tool) {
+  if (tool !== 'measure') tape(false);
+  if (tool !== 'walls') paint(false);
+  if (tool !== 'heat') heat(false);
+  if (tool !== 'select') select(false);
+}
+
+/** Shows only the repaired model while a tool works on it, then both again. */
+function whole(on) {
+  if (on) { kept = $('split').value; $('split').value = 0; } else $('split').value = kept;
+  place();
+}
+
+/** Paints the repaired model by how far it is from the scan. */
+function heat(on) {
+  if (on === hot) return;
+  if (on) only('heat');
+  hot = on;
+  warm = null;
+  whole(on);
+  if (on) measureHeat(); else viewer.setHeat(null);
+  $('heat').setAttribute('aria-pressed', on);
+  $('heat').textContent = on ? 'Done' : 'Compare';
+  $('span2').hidden = $('keyheat').hidden = $('keynone').hidden = true;
+  $('tip').hidden = true;
+  legend();
+  stretch();
+}
+function measureHeat() {
+  warm = null;
+  worker.postMessage({ job, heat: true });
+  stretch();
+}
+function heated(w) {
+  progress('', 1);
+  if (!hot) return;
+  warm = w;
+  $('span2').hidden = $('keyheat').hidden = false;
+  $('keynone').hidden = w.seen > 0.9999;
+  const most = Math.max(w.most, 0.002 * Math.max(...result.after.size));
+  const ten = 10 ** Math.floor(Math.log10(most));
+  $('full').value = +([1, 2, 5, 10].find((x) => x * ten >= most * 0.999) * ten).toPrecision(2);
+  glow();
+}
+/** Brown stands out from the scan, teal is sunk into it, and gray has no scan under it. */
+const HEAT = [[1, 102, 94], [90, 180, 172], [246, 241, 232], [216, 160, 80], [140, 70, 5]];
+function glow() {
+  const full = Math.max(1e-6, +$('full').value || 1);
+  const rgb = new Uint8Array(3 * warm.off.length);
+  for (let i = 0; i < warm.off.length; i++) {
+    const x = warm.off[i];
+    if (Number.isNaN(x)) { rgb.fill(150, 3 * i, 3 * i + 3); continue; }
+    const s = 2 + 2 * Math.min(1, Math.max(-1, x / full));
+    const a = Math.min(3, Math.floor(s));
+    for (let k = 0; k < 3; k++) rgb[3 * i + k] = HEAT[a][k] + (s - a) * (HEAT[a + 1][k] - HEAT[a][k]);
+  }
+  viewer.setHeat({ rgb, off: warm.off });
+  $('keylow').textContent = `${length(full)} mm inside`;
+  $('keyhigh').textContent = `${length(full)} mm outside`;
+  stretch();
+}
+/** What the comparison says, in words. */
+function gap(w) {
+  if (!w.seen) return 'There is no scan under any of it';
+  if (w.top < 1e-5) return 'Every part that was scanned is exactly where it was';
+  const share = w.still > 0.9999 ? 99.9 : 100 * w.still;
+  return share >= 50 ? `${share.toFixed(share > 99 ? 1 : 0)}% is exactly where the scan had it. The most it’s off is ${length(w.top)} mm` : `Half of it is within ${length(w.typical)} mm of the scan, and 98% within ${length(w.most)} mm`;
+}
+
+/** Selecting part of the model, with a brush or by drawing around it. */
+function select(on) {
+  if (on === picking) return;
+  if (on) only('select');
+  picking = on;
+  whole(on);
+  for (const id of ['line', 'split']) $(id).hidden = on || !result;
+  viewer.pen = on ? 'brush' : '';
+  pen(viewer.pen);
+  if (!on) viewer.choose(null);
+  $('select').setAttribute('aria-pressed', on);
+  $('select').textContent = on ? 'Done' : 'Select';
+  $('picking').hidden = !on;
+  $('tip').hidden = true;
+  $('view').classList.toggle('selecting', on);
+  stretch();
+}
+function pen(kind) {
+  viewer.pen = kind;
+  for (const b of document.querySelectorAll('[data-pen]')) b.setAttribute('aria-pressed', b.dataset.pen === kind);
+  $('widebox').hidden = kind !== 'brush';
+  $('deepbox').hidden = kind !== 'lasso';
+  $('less').parentElement.hidden = kind === 'turn';
+  $('view').classList.toggle('drawing', kind === 'brush' || kind === 'lasso');
+  $('pen').toggleAttribute('hidden', true);
+  stretch();
+}
+let chosen = 0;
+viewer.onpick = (count) => {
+  chosen = count;
+  for (const id of ['evenout', 'takeout', 'unpick']) $(id).disabled = !count;
+  if (picking) stretch();
+};
+viewer.onpen = (at, path) => {
+  $('pen').toggleAttribute('hidden', !at);
+  if (!at) return;
+  const [loop, ring] = $('pen').children;
+  const brush = viewer.pen === 'brush';
+  ring.setAttribute('r', brush ? viewer.wide / 2 : 3);
+  ring.setAttribute('cx', at[0]);
+  ring.setAttribute('cy', at[1]);
+  loop.setAttribute('d', !brush && path ? `M${path.map((p) => p.map((x) => x.toFixed(1)).join(' ')).join('L')}Z` : '');
+};
+const act = (kind) => { if (viewer.chosen) worker.postMessage({ job, edit: { kind, chosen: viewer.chosen } }); };
+function edited(e) {
+  if (!e.spots.length) { $('reading').textContent = 'That part is surface we made, so there’s no scan to delete. You can leave the hole open instead.'; return; }
+  parts.push(e);
+  edits = [...edits, parts.length - 1];
+  viewer.choose(null);
+  changed();
+}
+
 /** Paints the repaired model by how thick its walls are. */
 function paint(on) {
   if (on === thin) return;
+  if (on) only('walls');
   thin = on;
   found = null;
-  if (on) { tape(false); kept = $('split').value; $('split').value = 0; measureWalls(); } else { $('split').value = kept; viewer.setWalls(null); }
+  whole(on);
+  if (on) measureWalls(); else viewer.setWalls(null);
   $('walls').setAttribute('aria-pressed', on);
   $('walls').textContent = on ? 'Done' : 'Wall thickness';
   $('limit').hidden = !on;
@@ -433,7 +568,6 @@ function paint(on) {
   legend();
   $('keythin').hidden = $('keynearly').hidden = !on;
   stretch();
-  place();
 }
 
 /** Shows the scan's own colors, or gray with the new surface in blue. */
@@ -443,7 +577,7 @@ function tint(on) {
   legend();
   viewer.draw();
 }
-const legend = () => { $('keynew').hidden = thin || (viewer.color && (!result || result.colored)); };
+const legend = () => { $('keynew').hidden = thin || hot || (viewer.color && (!result || result.colored)); };
 
 /** Cuts the picture open, facing whoever is looking, to show what's inside. */
 function slit(on) {
@@ -453,7 +587,7 @@ function slit(on) {
   $('inside').setAttribute('aria-pressed', on);
   $('inside').textContent = on ? 'Close it up' : 'See inside';
   $('depth').hidden = !on;
-  $('limit').classList.toggle('up', on);
+  for (const id of ['limit', 'span2', 'picking']) $(id).classList.toggle('up', on);
   $('tip').hidden = true;
   viewer.draw();
 }
@@ -483,7 +617,7 @@ function verdict(w) {
 
 /** Measuring: two clicks on the model, and the straight distance between them. */
 function tape(on, teach = false) {
-  if (on) { paint(false); slit(false); }
+  if (on) { only('measure'); slit(false); }
   teaching = teach;
   ask(false);
   viewer.measuring = on;
@@ -497,8 +631,10 @@ function tape(on, teach = false) {
 
 function stretch() {
   const points = viewer.ruler;
-  $('reading').hidden = !viewer.measuring && !thin;
-  $('reading').textContent = thin ? (found ? verdict(found) : 'Measuring the walls…') : points.length < 2 ? (teaching ? (points.length ? 'Now click the other end' : 'Click one end of a part you know') : points.length ? 'Now click a second point' : 'Click a point on the model') : `${span(points)} mm`;
+  $('reading').hidden = !viewer.measuring && !thin && !hot && !picking;
+  $('stage').classList.toggle('using', !$('reading').hidden); // on a phone, the other tools step aside
+  $('stage').classList.toggle('roomy', picking);
+  $('reading').textContent = picking ? chosenWords() : hot ? (warm ? gap(warm) : 'Comparing…') : thin ? (found ? verdict(found) : 'Measuring the walls…') : points.length < 2 ? (teaching ? (points.length ? 'Now click the other end' : 'Click one end of a part you know') : points.length ? 'Now click a second point' : 'Click a point on the model') : `${span(points)} mm`;
   $('real').hidden = points.length < 2;
   $('tape').toggleAttribute('hidden', !points.length);
   if (!points.length) return;
@@ -508,6 +644,7 @@ function stretch() {
   const [p, q] = [at[0], at[1] || at[0]];
   for (const [k, x] of [['x1', p[0]], ['y1', p[1]], ['x2', q[0]], ['y2', q[1]]]) line.setAttribute(k, x);
 }
+const chosenWords = () => (chosen ? `${n(chosen)} ${chosen === 1 ? 'triangle' : 'triangles'} selected` : viewer.pen === 'lasso' ? 'Draw around a part of the model' : viewer.pen === 'turn' ? 'Drag to turn it' : 'Brush over a part of the model');
 const reach = ([a, b]) => Math.hypot(...a.map((x, k) => x - b[k]));
 const span = (points) => { const d = reach(points); return d >= 1000 ? n(Math.round(d)) : d >= 10 ? d.toFixed(1) : d.toFixed(2); };
 
@@ -615,10 +752,21 @@ $('real').onsubmit = (e) => {
 $('mainonly').onclick = () => drop(result.pieces.map((_, i) => i).slice(1));
 $('measure').onclick = () => tape(!viewer.measuring);
 $('walls').onclick = () => paint(!thin);
+$('heat').onclick = () => heat(!hot);
+$('full').onchange = () => { if (warm) glow(); };
+$('select').onclick = () => select(!picking);
+for (const b of document.querySelectorAll('[data-pen]')) b.onclick = () => pen(b.dataset.pen);
+$('wide').oninput = () => { viewer.wide = +$('wide').value; viewer.onpen([$('stage').clientWidth / 2, $('stage').clientHeight / 2]); };
+$('wide').onchange = () => viewer.onpen(null);
+$('less').onchange = () => { viewer.less = $('less').checked; };
+$('through').onchange = () => { viewer.deep = $('through').checked; };
+$('evenout').onclick = () => act('smooth');
+$('takeout').onclick = () => act('delete');
+$('unpick').onclick = () => viewer.choose(null);
 $('tint').onclick = () => tint(!viewer.color);
 $('inside').onclick = () => slit(!open_);
 $('deep').oninput = () => { viewer.slit.deep = +$('deep').value / 1000; viewer.draw(); };
-for (const id of ['limit', 'depth']) $(id).onsubmit = (e) => e.preventDefault();
+for (const id of ['limit', 'depth', 'span2', 'picking']) $(id).onsubmit = (e) => e.preventDefault();
 $('least').onchange = () => { $('least').value = least(); measureWalls(); };
 $('span').onfocus = () => { document.querySelector('[name=holes][value=small]').checked = true; };
 $('choices').onchange = (e) => {
@@ -650,7 +798,8 @@ $('pdf').onclick = pdf;
 viewer.ontap = (i, x, y) => {
   $('tip').hidden = true;
   if (i >= 0) { toggle(i); return; }
-  if (!result) return;
+  if (!result || picking) return;
+  if (hot) { far(viewer.hit(x, y), x, y); return; }
   if (thin) { deep(viewer.hit(x, y), x, y); return; }
   const hit = viewer.measuring || result.pieces.length > 1 ? viewer.hit(x, y) : null;
   if (!hit) return;
@@ -659,6 +808,8 @@ viewer.ontap = (i, x, y) => {
 viewer.onpaint = stretch;
 viewer.onpoint = (i, x, y) => {
   light(i);
+  if (picking) return;
+  if (hot) { if (x === undefined) $('tip').hidden = true; else if (result?.after.triangles < 1e6) far(viewer.hit(x, y), x, y); return; }
   if (thin) { if (x === undefined) $('tip').hidden = true; else if (result?.after.triangles < 1e6) deep(viewer.hit(x, y), x, y); return; }
   const h = i >= 0 && result?.holes[i];
   const many = !h && !viewer.measuring && x !== undefined && result?.pieces.length > 1 && result.after.triangles < 1e6; // pointing has to feel instant
@@ -682,8 +833,17 @@ function deep(hit, x, y) {
   $('tip').textContent = hit.wall < Infinity ? `${hit.wall.toFixed(hit.wall < 10 ? 2 : 1)} mm thick` : 'No thin wall here';
   tipAt(x, y);
 }
+/** How far one spot is from the scan. */
+function far(hit, x, y) {
+  $('tip').hidden = !hit || hit.off === null;
+  if ($('tip').hidden) return;
+  const d = Math.abs(hit.off);
+  $('tip').textContent = Number.isNaN(hit.off) ? 'No scan here to compare with' : d < 1e-5 ? 'Exactly where the scan had it' : `${d < 0.01 ? 'Under 0.01' : d.toFixed(d < 10 ? 2 : 1)} mm ${hit.off > 0 ? 'outside' : 'inside'} the scan`;
+  tipAt(x, y);
+}
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { if (viewer.measuring) tape(false); paint(false); slit(false); }
+  if (e.key === 'Escape') { if (picking && chosen) viewer.choose(null); else { only(''); slit(false); } }
+  if (picking && chosen && (e.key === 'Delete' || e.key === 'Backspace') && !e.target.matches?.('input[type=number]')) { e.preventDefault(); act('delete'); }
   if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z' && !$('tool').hidden && !e.target.matches?.('input[type=number]')) { e.preventDefault(); if (e.shiftKey) go(future, past); else go(past, future); }
 });
 addEventListener('load', () => setTimeout(() => import('./report.js').catch(() => {}), 1500)); // so that it's here if the internet isn't

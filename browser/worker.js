@@ -4,6 +4,7 @@ import { findFloor, turnUp } from './engine/cut.js';
 import { bounds, containers, firstFaces, measure, shellVolumes, shells } from './engine/mesh.js';
 import { ReadError, UNITS, read } from './engine/read.js';
 import { partTwins, shareCorners } from './engine/repair.js';
+import { compare } from './engine/compare.js';
 import { bands, thickness } from './engine/thick.js';
 import { MeshoptSimplifier } from './vendor/meshopt_simplifier.js';
 import { writeSTL } from './engine/write.js';
@@ -138,6 +139,27 @@ onmessage = async ({ data }) => {
       postMessage({ job, walls: { f: g, from, wall, thin, least: data.thin, most: last.walls.most } }, [g.buffer, wall.buffer]);
       return;
     }
+    if (data.heat) { // how far the model is from the scan, for the picture
+      const { v, f, scan, lowered, was, real } = last;
+      const made = was && new Uint8Array(v.length / 3).fill(1);
+      if (was) for (let h = 0; h < 3 * real; h++) made[f[h]] = 0;
+      last.heat ||= compare(v, f, lowered ? { v: scan.v.map((x, i) => (i % 3 === 2 ? x - lowered : x)), f: scan.f } : scan, (x) => postMessage({ job, progress: 'Comparing it with the scan', done: 0.98 * x }), made);
+      postMessage({ job, heat: last.heat });
+      return;
+    }
+    if (data.edit) { // a selection, as places in the file
+      const { v, f, was, real, options: o, lowered } = last;
+      const { kind, chosen } = data.edit;
+      const all = [];
+      let ours = 0;
+      chosen.forEach((x, t) => { if (!x) return; if (t < real) all.push(t); else { ours++; if (kind === 'smooth' || !was) all.push(t); } });
+      let at = new Float64Array(9 * all.length);
+      all.forEach((t, i) => { for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) at[9 * i + 3 * j + k] = was ? was[3 * f[3 * t + j] + k] : v[3 * f[3 * t + j] + k] + (k === 2 ? lowered : 0); });
+      if (o.up) at = turnUp(at, o.up, true);
+      at = at.map((x) => x / (UNITS[o.unit] * o.scale));
+      postMessage({ job, edit: { kind, spots: at, loose: !was, ours } }, [at.buffer]);
+      return;
+    }
     if (data.obj) {
       const bytes = colorOBJ(last.v, last.f, last.rgb);
       postMessage({ job, obj: bytes }, [bytes.buffer]);
@@ -160,7 +182,7 @@ onmessage = async ({ data }) => {
     const order = reduced ? { whole: true } : sort(r.scan, r.traced);
     const one = show(before, r.before, r.look ? { skin: skin(before.v, before.f, repaint(before, file.paint, before)) } : {});
     const two = show(r.mesh, r.after, r.look ? { ...order, skin: skin(r.mesh.v, r.mesh.f, r.look) } : order);
-    last = { v: r.mesh.v, f: two.f.slice(), closed: r.after.closed, rgb: r.look?.rgb };
+    last = { v: r.mesh.v, f: two.f.slice(), closed: r.after.closed, rgb: r.look?.rgb, scan: r.scan, was: r.traced?.v, real: two.made, options: data.options, lowered: r.lowered };
     const parts = pieces(r.mesh.v, two.f, r.traced?.v || r.mesh.v);
     two.of = parts.of;
     postMessage({ job, cleaned: { ...r, before: light(r.before), after: light(r.after), mesh: undefined, look: undefined, colored: Boolean(r.look), scan: undefined, traced: undefined, pictures: [one, two], pieces: parts.pieces, painted: !reduced } }, [one.v.buffer, one.f.buffer, two.v.buffer, two.f.buffer, two.of.buffer, r.bytes.buffer, ...buffers(one.skin), ...buffers(two.skin)]);

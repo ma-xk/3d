@@ -6,6 +6,7 @@ const SOLID = `#version 300 es
 precision highp float; uniform vec4 slit; uniform vec3 color, eye; uniform float flat_, alpha; uniform int kind; uniform sampler2D picture; in vec3 where, own; in vec2 spot; out vec4 ink;
 void main() {
   if (dot(where, slit.xyz) > slit.w) discard;
+  if (flat_ > 1.5) { float z = floor(gl_FragCoord.z * 16777215.0); ink = vec4(floor(z / 65536.0), mod(floor(z / 256.0), 256.0), mod(z, 256.0), 255.0) / 255.0; return; } // how far away it is, to read back
   if (flat_ > 0.5) { ink = vec4(color, alpha); return; }
   vec3 n = normalize(cross(dFdx(where), dFdy(where))), e = normalize(eye - where);
   float lit = abs(dot(n, e));
@@ -42,6 +43,14 @@ export class Viewer {
     this.measuring = false;
     this.marked = null; // a loose piece that is pointed at
     this.walls = null; // how thick the repaired model is, when that's what is shown
+    this.heat = null; // how far it is from the scan, when that's what is shown
+    this.pen = ''; // selecting: turn, brush or lasso
+    this.wide = 30; // the brush, in pixels across
+    this.less = false; // the pen takes away instead
+    this.deep = false; // the lasso goes through to the far side
+    this.chosen = null; // which triangles of the repaired side are selected
+    this.stroke = null; // the one being drawn
+    this.onpick = this.onpen = () => {};
     this.slit = null; // the picture cut open: which way the cut faces, and how far in it is
     this.split = 0.5;
     this.still = false; // on the home page the wheel scrolls the page instead of zooming
@@ -107,7 +116,7 @@ export class Viewer {
         return { vao, n: faces ? faces.length : points.length / 3 };
       };
       this.sides[side] = { solid: load(mesh.v, mesh.f), rims: load(mesh.rims), skin: mesh.skin ? this.dress(mesh.skin, buffers) : null, made: mesh.made * 3, whole: mesh.whole, buffers, v: mesh.v, f: mesh.f, of: mesh.of };
-      if (side === 'after') { this.mark(-1); this.setWalls(null); }
+      if (side === 'after') { this.mark(-1); this.setWalls(null); this.setHeat(null); this.choose(null); this.seen = null; }
       this.low = mesh.low;
       this.size = mesh.size;
     }
@@ -132,6 +141,155 @@ export class Viewer {
       this.walls = { vao, buffer, from: walls.from, wall: walls.wall };
     }
     this.draw();
+  }
+
+  /** Paints the repaired side by how far it is from the scan. `rgb` has a color for each point. */
+  setHeat(heat) {
+    const { gl } = this;
+    const side = this.sides.after;
+    if (this.heat) { gl.deleteVertexArray(this.heat.vao); gl.deleteBuffer(this.heat.buffer); }
+    this.heat = null;
+    if (heat && gl && side) {
+      const [vao, buffer] = [gl.createVertexArray(), gl.createBuffer()];
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, side.buffers[0]);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, heat.rgb, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 3, gl.UNSIGNED_BYTE, true, 0, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, side.buffers[1]);
+      this.heat = { vao, buffer, off: heat.off };
+    }
+    this.draw();
+  }
+
+  /** Sets what is selected: a mark for each triangle, or nothing. */
+  choose(chosen) {
+    const { gl } = this;
+    const side = this.sides.after;
+    this.chosen = chosen;
+    if (this.picked) { gl.deleteVertexArray(this.picked.vao); gl.deleteBuffer(this.picked.buffer); }
+    this.picked = null;
+    if (chosen && side) {
+      let n = 0;
+      for (let t = 0; t < chosen.length; t++) n += chosen[t];
+      if (n) {
+        const f = new Uint32Array(3 * n);
+        for (let t = 0, h = 0; t < chosen.length; t++) if (chosen[t]) { f[h++] = side.f[3 * t]; f[h++] = side.f[3 * t + 1]; f[h++] = side.f[3 * t + 2]; }
+        const [vao, buffer] = [gl.createVertexArray(), gl.createBuffer()];
+        gl.bindVertexArray(vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, side.buffers[0]);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, f, gl.STATIC_DRAW);
+        this.picked = { vao, buffer, n: f.length };
+      }
+    }
+    this.onpick(this.picked ? this.picked.n / 3 : 0);
+    this.draw();
+  }
+
+  /** Where the middle of every triangle is on the canvas, whether it can be seen,
+   * and which ones are in each square of 16 pixels. Kept until the view changes. */
+  sight() {
+    const { gl, canvas } = this;
+    const [w, h] = [canvas.clientWidth, canvas.clientHeight];
+    const side = this.sides.after;
+    const slab = this.slab();
+    const key = [w, h, ...this.turn, this.zoom, ...this.shift, slab].join();
+    if (this.seen?.key === key) return this.seen;
+    const { eye, view: m, near, end } = this.camera(w / h);
+    const [frame, ink, depth] = [gl.createFramebuffer(), gl.createRenderbuffer(), gl.createRenderbuffer()];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    for (const [b, kind, place] of [[ink, gl.RGBA8, gl.COLOR_ATTACHMENT0], [depth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]]) { gl.bindRenderbuffer(gl.RENDERBUFFER, b); gl.renderbufferStorage(gl.RENDERBUFFER, kind, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, place, gl.RENDERBUFFER, b); }
+    gl.disable(gl.SCISSOR_TEST);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.uniformMatrix4fv(this.at.view, false, m);
+    gl.uniform3fv(this.at.eye, eye);
+    gl.uniform4fv(this.at.slit, slab || [0, 0, 0, 1]);
+    gl.uniform1f(this.at.flat_, 2);
+    gl.bindVertexArray(side.solid.vao);
+    gl.drawElements(gl.TRIANGLES, side.solid.n, gl.UNSIGNED_INT, 0);
+    const got = new Uint8Array(4 * w * h);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, got);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(frame); gl.deleteRenderbuffer(ink); gl.deleteRenderbuffer(depth);
+    const far = new Float32Array(w * h); // how far off the nearest surface is, 0 where there is none
+    for (let i = 0; i < far.length; i++) if (got[4 * i + 3]) { const z = 2 * ((got[4 * i] * 65536 + got[4 * i + 1] * 256 + got[4 * i + 2]) / 16777215) - 1; far[i] = (2 * near * end) / (end + near - z * (end - near)); }
+    const slack = 0.004 * Math.hypot(...this.size);
+    const { v, f } = side;
+    const n = f.length / 3;
+    const [x, y, see] = [new Float32Array(n), new Float32Array(n), new Uint8Array(n)];
+    const across = Math.ceil(w / 16);
+    const from = new Uint32Array(across * Math.ceil(h / 16) + 1);
+    const cell = new Int32Array(n);
+    for (let t = 0; t < n; t++) {
+      const [a, b, c] = [3 * f[3 * t], 3 * f[3 * t + 1], 3 * f[3 * t + 2]];
+      const px = (v[a] + v[b] + v[c]) / 3, py = (v[a + 1] + v[b + 1] + v[c + 1]) / 3, pz = (v[a + 2] + v[b + 2] + v[c + 2]) / 3;
+      const s = m[3] * px + m[7] * py + m[11] * pz + m[15];
+      x[t] = (((m[0] * px + m[4] * py + m[8] * pz + m[12]) / s + 1) / 2) * w;
+      y[t] = ((1 - (m[1] * px + m[5] * py + m[9] * pz + m[13]) / s) / 2) * h;
+      cell[t] = -1;
+      if (!(x[t] >= 0 && x[t] < w && y[t] >= 0 && y[t] < h) || s <= 0) continue;
+      if (slab && px * slab[0] + py * slab[1] + pz * slab[2] > slab[3]) continue; // cut away
+      const [i, j] = [Math.floor(x[t]), h - 1 - Math.floor(y[t])];
+      let most = 0;
+      for (let q = Math.max(0, j - 1); q <= Math.min(h - 1, j + 1); q++) for (let p = Math.max(0, i - 1); p <= Math.min(w - 1, i + 1); p++) if (far[q * w + p] > most) most = far[q * w + p];
+      see[t] = s <= most + slack ? 1 : 0;
+      cell[t] = Math.floor(y[t] / 16) * across + Math.floor(x[t] / 16);
+      from[cell[t] + 1]++;
+    }
+    for (let i = 1; i < from.length; i++) from[i] += from[i - 1];
+    const at = from.slice();
+    const list = new Uint32Array(from[from.length - 1]);
+    for (let t = 0; t < n; t++) if (cell[t] >= 0) list[at[cell[t]]++] = t;
+    return this.seen = { key, x, y, see, from, list, across, down: Math.ceil(h / 16) };
+  }
+
+  /** Marks what is in a box on the canvas and passes `ok(x, y)`. */
+  take([x0, y0, x1, y1], ok, through) {
+    const s = this.sight();
+    const to = this.stroke.less ? 0 : 1;
+    let any = false;
+    for (let q = Math.max(0, Math.floor(y0 / 16)); q <= Math.min(s.down - 1, Math.floor(y1 / 16)); q++) {
+      for (let p = Math.max(0, Math.floor(x0 / 16)); p <= Math.min(s.across - 1, Math.floor(x1 / 16)); p++) {
+        for (let i = s.from[q * s.across + p]; i < s.from[q * s.across + p + 1]; i++) {
+          const t = s.list[i];
+          if ((s.see[t] || through) && ok(s.x[t], s.y[t])) { this.chosen[t] = to; any = true; }
+        }
+      }
+    }
+    return any;
+  }
+
+  /** The brush went from one place to another. */
+  sweep(a, b) {
+    const r = this.wide / 2;
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const l = dx * dx + dy * dy || 1;
+    const any = this.take([Math.min(a[0], b[0]) - r, Math.min(a[1], b[1]) - r, Math.max(a[0], b[0]) + r, Math.max(a[1], b[1]) + r], (x, y) => {
+      const s = Math.min(1, Math.max(0, ((x - a[0]) * dx + (y - a[1]) * dy) / l));
+      return (x - a[0] - s * dx) ** 2 + (y - a[1] - s * dy) ** 2 <= r * r;
+    }, false);
+    if (!any) { const hit = this.hit(...b); if (hit) this.chosen[hit.t] = this.stroke.less ? 0 : 1; } // a triangle bigger than the brush
+  }
+
+  /** Everything inside a loop. */
+  lasso(path) {
+    if (path.length < 3) return;
+    const xs = path.map((p) => p[0]);
+    const ys = path.map((p) => p[1]);
+    this.take([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], (x, y) => {
+      let inside = false;
+      for (let i = 0, j = path.length - 1; i < path.length; j = i++) if (ys[i] > y !== ys[j] > y && x < ((xs[j] - xs[i]) * (y - ys[i])) / (ys[j] - ys[i]) + xs[i]) inside = !inside;
+      return inside;
+    }, this.deep);
   }
 
   /** Holes as fans of triangles, so that they can be lit up and clicked. */
@@ -217,7 +375,7 @@ export class Viewer {
     const [a, b] = [((2 * x) / w - 1) * (w / h) / zoom, (1 - (2 * y) / h) / zoom];
     const d = [0, 1, 2].map((k) => right[k] * a + up[k] * b - back[k]);
     const { v, f } = side;
-    let [near, at] = [Infinity, -1];
+    let [near, at, mix] = [Infinity, -1, null];
     const slab = this.slab();
     for (let t = 0; t < f.length; t += 3) { // Möller and Trumbore's test
       const [i, j, k] = [3 * f[t], 3 * f[t + 1], 3 * f[t + 2]];
@@ -234,9 +392,9 @@ export class Viewer {
       const q = (d[0] * qx + d[1] * qy + d[2] * qz) / det;
       if (q < 0 || p + q > 1) continue;
       const s = (gx * qx + gy * qy + gz * qz) / det;
-      if (s > 0 && s < near && !(slab && eye.reduce((q1, x1, k1) => q1 + (x1 + s * d[k1]) * slab[k1], 0) > slab[3])) { near = s; at = t / 3; }
+      if (s > 0 && s < near && !(slab && eye.reduce((q1, x1, k1) => q1 + (x1 + s * d[k1]) * slab[k1], 0) > slab[3])) { near = s; at = t / 3; mix = [1 - p - q, p, q]; }
     }
-    return at < 0 ? null : { point: eye.map((x, k) => x + near * d[k]), piece: side.of ? side.of[at] : -1, wall: this.walls && side === this.sides.after ? this.walls.wall[at] : null };
+    return at < 0 ? null : { t: at, point: eye.map((x, k) => x + near * d[k]), off: this.heat && side === this.sides.after ? mix.reduce((s, x, k) => s + x * this.heat.off[f[3 * at + k]], 0) : null, piece: side.of ? side.of[at] : -1, wall: this.walls && side === this.sides.after ? this.walls.wall[at] : null };
   }
 
   /** Where a point of the model is on the canvas. */
@@ -292,14 +450,18 @@ export class Viewer {
   /** A picture of one side, as a JPEG. */
   async shot(side, w, h) {
     const { canvas } = this;
-    const keep = [this.lit, this.plane, this.ruler, this.marked, this.walls, this.slit, this.color];
-    [this.lit, this.plane, this.ruler, this.marked, this.walls, this.slit, this.color] = [-1, null, [], null, null, null, false]; // a report shows what's new in blue
+    const plain = { lit: -1, plane: null, ruler: [], marked: null, walls: null, heat: null, picked: null, slit: null, color: false }; // a report shows what's new in blue
+    const keep = Object.fromEntries(Object.keys(plain).map((k) => [k, this[k]]));
+    Object.assign(this, plain);
     this.paint([w, h], side);
     const out = new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.92)); // takes the picture now, and packs it later
-    [this.lit, this.plane, this.ruler, this.marked, this.walls, this.slit, this.color] = keep;
+    Object.assign(this, keep);
     this.paint();
     return { bytes: new Uint8Array(await (await out).arrayBuffer()), w, h };
   }
+
+  /** Pointing at the model means something else just now than picking a hole. */
+  get other() { return this.measuring || this.walls || this.heat || this.pen; }
 
   home() { this.turn = [-0.6, 0.35]; this.zoom = 1; this.shift = [0, 0]; this.draw(); }
 
@@ -310,20 +472,47 @@ export class Viewer {
     let tap = null;
     let point = null;
     const spot = (e) => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    const stop = (keep) => { // a second finger means they are turning it, not drawing
+      const s = this.stroke;
+      if (!s) return;
+      if (keep && s.pen === 'lasso') this.lasso(s.path);
+      this.stroke = null;
+      this.choose(keep ? this.chosen : s.was);
+      this.onpen(null);
+    };
+    c.addEventListener('pointerdown', (e) => {
+      if (this.stroke) stop(false);
+      else if ((this.pen === 'brush' || this.pen === 'lasso') && !down.size && e.button === 0 && this.sides.after) {
+        this.chosen ||= new Uint8Array(this.sides.after.f.length / 3);
+        this.stroke = { pen: this.pen, less: this.less !== e.altKey, was: this.chosen.slice(), path: [spot(e)] };
+        if (this.pen === 'brush') { this.sweep(spot(e), spot(e)); this.choose(this.chosen); }
+        this.onpen(spot(e), this.stroke.path);
+      }
+    });
     c.addEventListener('pointerdown', (e) => { c.setPointerCapture(e.pointerId); down.set(e.pointerId, [e.clientX, e.clientY]); apart = 0; tap = down.size === 1 && e.button === 0 && !e.shiftKey ? { x: e.clientX, y: e.clientY, at: e.timeStamp } : null; this.onpoint(-1); });
     for (const x of ['pointerup', 'pointercancel']) c.addEventListener(x, (e) => {
       down.delete(e.pointerId);
+      stop(x === 'pointerup');
       apart = 0;
-      if (x === 'pointerup' && tap && !this.still && e.timeStamp - tap.at < 600 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 6) { const at = spot(e); this.ontap(this.measuring || this.walls ? -1 : this.holeAt(...at, e.pointerType === 'mouse' ? 5 : 16), ...at); }
+      if (x === 'pointerup' && tap && !this.still && e.timeStamp - tap.at < 600 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 6) { const at = spot(e); this.ontap(this.other ? -1 : this.holeAt(...at, e.pointerType === 'mouse' ? 5 : 16), ...at); }
       tap = null;
     });
-    c.addEventListener('pointerleave', () => { point = null; this.onpoint(-1); });
+    c.addEventListener('pointerleave', () => { point = null; if (!this.stroke) this.onpen(null); this.onpoint(-1); });
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     c.addEventListener('pointermove', (e) => {
+      if (this.pen && this.pen !== 'turn' && e.pointerType === 'mouse' && !this.stroke) this.onpen(down.size ? null : spot(e));
+      if (this.stroke && down.has(e.pointerId)) {
+        down.set(e.pointerId, [e.clientX, e.clientY]);
+        const { path, pen } = this.stroke;
+        path.push(spot(e));
+        if (pen === 'brush') { this.sweep(...path.slice(-2)); if (!this.fresh) { this.fresh = true; requestAnimationFrame(() => { this.fresh = false; if (this.stroke) this.choose(this.chosen); }); } }
+        this.onpen(spot(e), path);
+        return;
+      }
       const was = down.get(e.pointerId);
       if (!was) {
         if (e.pointerType !== 'mouse' || this.still) return;
-        if (!point) requestAnimationFrame(() => { if (!point || down.size) { point = null; return; } const [x, y] = point; point = null; this.onpoint(this.measuring || this.walls ? -1 : this.holeAt(x, y, 5), x, y); });
+        if (!point) requestAnimationFrame(() => { if (!point || down.size) { point = null; return; } const [x, y] = point; point = null; this.onpoint(this.other ? -1 : this.holeAt(x, y, 5), x, y); });
         point = spot(e);
         return;
       }
@@ -335,7 +524,7 @@ export class Viewer {
         if (apart) this.zoom = Math.min(40, Math.max(0.3, this.zoom * now / apart));
         apart = now;
       }
-      if (down.size === 2 || e.buttons === 2 || e.shiftKey) { this.shift[0] += dx / (c.clientHeight * this.zoom * down.size); this.shift[1] -= dy / (c.clientHeight * this.zoom * down.size); } else { this.turn[0] -= dx * 0.008; this.turn[1] = Math.min(1.55, Math.max(-1.55, this.turn[1] + dy * 0.008)); }
+      if (down.size === 2 || (e.buttons === 2 && !this.pen) || e.shiftKey) { this.shift[0] += dx / (c.clientHeight * this.zoom * down.size); this.shift[1] -= dy / (c.clientHeight * this.zoom * down.size); } else { this.turn[0] -= dx * 0.008; this.turn[1] = Math.min(1.55, Math.max(-1.55, this.turn[1] + dy * 0.008)); }
       this.draw();
     });
     c.addEventListener('wheel', (e) => { if (this.still) return; e.preventDefault(); this.zoom = Math.min(40, Math.max(0.3, this.zoom * Math.exp(-e.deltaY * 0.0015))); this.draw(); }, { passive: false });
@@ -382,7 +571,12 @@ export class Viewer {
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1, 1);
       const paint = (r, g, b, start, end) => { gl.uniform3f(this.at.color, r, g, b); gl.drawElements(gl.TRIANGLES, end - start, gl.UNSIGNED_INT, 4 * start); };
-      if (this.walls && side === after) {
+      if (this.heat && side === after) {
+        gl.bindVertexArray(this.heat.vao);
+        gl.uniform1i(this.at.kind, 1);
+        gl.drawElements(gl.TRIANGLES, side.solid.n, gl.UNSIGNED_INT, 0);
+        gl.uniform1i(this.at.kind, 0);
+      } else if (this.walls && side === after) {
         const { vao, from: at } = this.walls;
         gl.bindVertexArray(vao);
         paint(0.6, 0.05, 0.42, at[0], at[1]); // --thin and --nearly in style.css
@@ -399,6 +593,11 @@ export class Viewer {
       } else {
         paint(0.8, 0.785, 0.765, 0, side.made);
         paint(0.196, 0.408, 0.961, side.made, side.solid.n);
+      }
+      if (this.picked && side === after) {
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+        gl.bindVertexArray(this.picked.vao);
+        paint(0.02, 0.62, 0.55, 0, this.picked.n);
       }
       gl.uniform1f(this.at.flat_, 1);
       gl.uniform3f(this.at.color, 0.85, 0.06, 0.2);
@@ -519,6 +718,6 @@ export class Viewer {
     const view = new Float32Array(16);
     for (let k = 0; k < 3; k++) { view[4 * k] = right[k] * f / wide; view[4 * k + 1] = up[k] * f; view[4 * k + 2] = back[k] * p; view[4 * k + 3] = -back[k]; }
     view.set([row(right) * f / wide, row(up) * f, row(back) * p + q, -row(back)], 12);
-    return { eye, view, right, up, back, f };
+    return { eye, view, right, up, back, f, near, end };
   }
 }

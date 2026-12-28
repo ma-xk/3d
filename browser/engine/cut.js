@@ -4,8 +4,8 @@ import { refine, rimLoops } from './fill.js';
 
 export const ON = 0.002; // mm; how near the slice a point must be to count as on it
 
-/** The points turned so that `up` points up. */
-export function turnUp(v, up) {
+/** The points turned so that `up` points up, or turned back again. */
+export function turnUp(v, up, back = false) {
   const l = len(up);
   const u = up.map((x) => x / l);
   if (u[2] === 1) return v;
@@ -16,6 +16,7 @@ export function turnUp(v, up) {
     const k = 1 / (1 + z);
     R = [[1 - x * x * k, -x * y * k, -x], [-x * y * k, 1 - y * y * k, -y], [x, y, z]];
   }
+  if (back) R = R.map((_, i) => R.map((row) => row[i]));
   const out = new Float64Array(v.length);
   for (let i = 0; i < v.length; i += 3) for (let k = 0; k < 3; k++) out[i + k] = R[k][0] * v[i] + R[k][1] * v[i + 1] + R[k][2] * v[i + 2];
   return out;

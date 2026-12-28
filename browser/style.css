@@ -109,9 +109,14 @@ input[type=number], select { border: 1px solid #8f867d; background: #fff; paddin
 #choices .link { justify-self: start; } #ground, #renew { border: 1.5px solid var(--line); border-radius: 10px; padding: 14px 16px; } #ground button, #renew button { margin-top: 10px; }
 #choices details[open] { padding-bottom: 16px; } #choices details > * + * { margin-top: 8px; } #choices details p { padding: 0; } #choices summary { font-size: 16px; padding: 12px 30px 12px 0; } #choices summary span { font-weight: 400; color: var(--quiet); margin-left: 4px; }
 
-#tools { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 1; display: flex; gap: 8px; } #tools button { padding: 7px 16px; font-size: 15px; background: var(--paper); white-space: nowrap; } #tools button:hover, #tools [aria-pressed=true] { background: var(--ink); color: #fff; }
+#tools { width: max-content; max-width: calc(100% - 180px); flex-wrap: wrap; justify-content: center; position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 1; display: flex; gap: 8px; } #tools button { padding: 7px 16px; font-size: 15px; background: var(--paper); white-space: nowrap; } #tools button:hover, #tools [aria-pressed=true] { background: var(--ink); color: #fff; }
 #reading { position: absolute; z-index: 1; top: 62px; left: 50%; transform: translateX(-50%); pointer-events: none; background: var(--ink); color: #fff; font-size: 15px; padding: 5px 12px; border-radius: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; } #view.measuring { cursor: crosshair; }
-#limit.up { bottom: 100px; } #deep { width: 180px; accent-color: var(--rust); } #real, #limit, #depth { position: absolute; width: max-content; z-index: 1; top: 104px; left: 50%; transform: translateX(-50%); font-size: 15px; background: var(--paper); border-radius: 10px; padding: 7px 14px; white-space: nowrap; } #limit, #depth { top: auto; bottom: 48px; display: flex; align-items: center; gap: 7px; } #limit input { font-size: 16px; } #truth { display: flex; align-items: center; gap: 7px; } #truth[hidden] { display: none; } #truth label { flex: none; } #truth input, #truth select { font-size: 16px; } #truth .main { padding: 6px 14px; font-size: 15px; }
+#limit.up, #tool #span2.up, #tool #picking.up { bottom: 100px; } #deep { width: 180px; accent-color: var(--rust); } #real, #limit, #depth { position: absolute; width: max-content; z-index: 1; top: 104px; left: 50%; transform: translateX(-50%); font-size: 15px; background: var(--paper); border-radius: 10px; padding: 7px 14px; white-space: nowrap; } #limit, #depth { top: auto; bottom: 48px; display: flex; align-items: center; gap: 7px; } #limit input { font-size: 16px; } #truth { display: flex; align-items: center; gap: 7px; } #truth[hidden] { display: none; } #truth label { flex: none; } #truth input, #truth select { font-size: 16px; } #truth .main { padding: 6px 14px; font-size: 15px; }
+#span2 { position: absolute; width: max-content; z-index: 1; bottom: 48px; left: 50%; transform: translateX(-50%); font-size: 15px; background: var(--paper); border-radius: 10px; padding: 7px 14px; display: flex; align-items: center; gap: 7px; } #span2 input { font-size: 16px; }
+#picking { position: absolute; z-index: 1; bottom: 48px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 16px); font-size: 15px; background: var(--paper); border-radius: 12px; padding: 9px 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 18px; }
+#picking label { display: flex; align-items: center; gap: 4px; } #wide { width: 110px; accent-color: var(--rust); } .pens { display: flex; } .pens button { background: none; border: 1.5px solid var(--ink); padding: 5px 13px; font-weight: 600; } .pens button + button { border-left: 0; } .pens :first-child { border-radius: 8px 0 0 8px; } .pens :last-child { border-radius: 0 8px 8px 0; } .pens [aria-pressed=true] { background: var(--ink); color: #fff; }
+.acts { display: flex; align-items: center; gap: 10px; } .acts .main, .acts .plain { padding: 6px 14px; } .acts .plain { padding: 5px 13px; } #picking :disabled { opacity: .4; pointer-events: none; }
+#pen { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; } #pen circle, #pen path { fill: #059e8c22; stroke: var(--ink); stroke-width: 1.5; } #view.drawing { cursor: crosshair; }
 #tape { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; } #tape line { stroke: var(--ink); stroke-width: 2; } #tape circle { fill: var(--orange); stroke: var(--ink); stroke-width: 2; }
 #stage { position: relative; background: var(--stage); min-width: 0; overflow: hidden; }
 #view { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; } #view:active { cursor: grabbing; } #view:focus-visible { outline-offset: -3px; }
@@ -123,7 +128,7 @@ input[type=number], select { border: 1px solid #8f867d; background: #fff; paddin
 #split::-moz-range-thumb { pointer-events: auto; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--orange) linear-gradient(90deg, #0000 38%, var(--ink) 38% 42%, #0000 42% 58%, var(--ink) 58% 62%, #0000 62%) 50% / 100% 36% no-repeat; cursor: ew-resize; }
 #key { position: absolute; left: 20px; right: 20px; bottom: 16px; font-size: 14px; display: flex; flex-wrap: wrap; gap: 2px 18px; }
 #key span::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; background: currentColor; }
-#key .red::before { color: #d90f33; } #key .blue::before { color: var(--blue); } #key .orange::before { color: #ed8c29; } #key .thin::before { color: var(--thin); } #key .nearly::before { color: var(--nearly); } #key button { margin-left: auto; }
+#key .red::before { color: #d90f33; } #key .blue::before { color: var(--blue); } #key .orange::before { color: #ed8c29; } #key .thin::before { color: var(--thin); } #key .nearly::before { color: var(--nearly); } #key button { margin-left: auto; } #key .noscan::before { color: #969696; } #keyheat::before { display: none !important; } #keyheat { display: flex; align-items: center; gap: 7px; } #keyheat i { font-style: normal; } #keyheat b { width: 90px; height: 10px; border-radius: 5px; background: linear-gradient(90deg, #01665e, #5ab4ac, #f6f1e8, #d8a050, #8c4605); }
 
 #report { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 44px; padding: 40px 30px 60px; border-top: 1px solid var(--line); font-size: 16px; }
 #report h2 { margin-bottom: 14px; } #report h3 { margin: 26px 0 6px; }
@@ -133,7 +138,7 @@ table { width: 100%; border-collapse: collapse; font-size: 15px; } th, td { text
 #drop { position: fixed; inset: 0; background: #f47c32f2; color: var(--ink); display: grid; place-items: center; font-size: clamp(44px, 8vw, 96px); font-weight: 700; letter-spacing: -.03em; z-index: 2; pointer-events: none; }
 
 @media (max-width: 860px) {
-  #tools { width: calc(100% - 16px); flex-wrap: wrap; justify-content: center; gap: 5px; } #tools button { padding: 7px 8px; font-size: 14px; }
+  #tools { width: calc(100% - 16px); max-width: none; flex-wrap: wrap; justify-content: center; gap: 5px; } #tools button { padding: 7px 8px; font-size: 14px; }
   header { height: 64px; } body:not(.fresh) header { height: 56px; padding: 0 18px; }
   .logo img { width: 186px; } nav { gap: 18px; font-size: 15px; }
   .hero { grid-template-columns: minmax(0, 1fr); padding: 22px var(--edge) 40px; } .pitch { justify-self: start; } .pitch > p { font-size: 18px; }
@@ -143,6 +148,8 @@ table { width: 100%; border-collapse: collapse; font-size: 15px; } th, td { text
   #window { height: 440px; } .guess img { width: min(68%, 290px); margin: 0 auto; } .questions { padding-bottom: 64px; } footer .main { margin-left: 0; width: 100%; }
   #tool { display: flex; flex-direction: column; height: auto; }
   #panel { padding: 20px 18px; overflow: visible; }
+  .using #tools button[aria-pressed=false] { display: none; } #reading { white-space: normal; width: max-content; max-width: calc(100% - 24px); text-align: center; top: 56px; } .using #key .red, .using #keyin { display: none; } #tool #stage.roomy { height: 74vh; height: 74svh; }
+  #span2 { bottom: 66px; padding: 5px 12px; } #picking { bottom: 60px; padding: 8px 10px; gap: 7px 12px; width: calc(100% - 16px); } .pens button { padding: 5px 11px; }
   #tool #tags span { top: auto; bottom: 108px; } #limit, #depth { bottom: 66px; padding: 5px 12px; } #limit.up { bottom: 112px; }
   #tool #stage { height: 56vh; height: 56svh; order: -1; }
   #report { grid-template-columns: minmax(0, 1fr); padding: 30px 18px 50px; }
