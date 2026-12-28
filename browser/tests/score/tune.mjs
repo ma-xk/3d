@@ -37,7 +37,7 @@ const knobs = [
 
 const home = fileURLToPath(new URL('../../', import.meta.url));
 const copy = mkdtempSync(join(tmpdir(), 'tune-'));
-for (const part of ['engine', 'vendor', 'tests/score', 'package.json', 'tests/real/apart.mjs', 'tests/real/list.mjs', 'tests/real/scans.json', 'tests/real/fresh.json']) cpSync(join(home, part), join(copy, part), { recursive: true });
+for (const part of ['engine', 'vendor', 'tests/score', 'package.json', 'tests/real/apart.js', 'tests/real/list.mjs', 'tests/real/scans.json', 'tests/real/fresh.json']) cpSync(join(home, part), join(copy, part), { recursive: true });
 symlinkSync(join(home, 'tests/real/files'), join(copy, 'tests/real/files'));
 const chosen = knobs.map((k) => k[2]);
 const lay = (values) => { for (const name of new Set(knobs.map((k) => k[0]))) { let s = readFileSync(join(home, 'engine', `${name}.js`), 'utf8'); knobs.forEach(([file, code, was], i) => { if (file !== name) return; const from = code.replace('@', was); if (s.split(from).length !== 2) throw new Error(`Not there exactly once: ${from}`); s = s.replace(from, code.replace('@', values[i])); }); writeFileSync(join(copy, 'engine', `${name}.js`), s); } };

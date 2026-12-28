@@ -8,6 +8,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { kinds } from './damage.mjs';
 import { names, thin } from './shapes.mjs';
 
 const parts = { color: names, damage: names, walls: names, thicker: [...names, ...thin] };
@@ -20,9 +21,9 @@ if (args[0] === '--one') { // one shape in a process of its own
 }
 const wanted = args.filter((a) => parts[a]);
 const options = args.find((a) => a.startsWith('{')) || '{}';
-const jobs = (wanted.length ? wanted : Object.keys(parts)).flatMap((p) => parts[p].map((n) => [p, n]));
+const jobs = (wanted.length ? wanted : Object.keys(parts)).flatMap((p) => parts[p].flatMap((n) => (p === 'damage' && !JSON.parse(options).only ? kinds.map((k) => [p, n, JSON.stringify({ ...JSON.parse(options), only: [k] })]) : [[p, n, options]])));
 const rows = [];
-const run = async () => { for (let j; (j = jobs.shift());) await new Promise((done) => execFile(process.execPath, [fileURLToPath(import.meta.url), '--one', ...j, options], { maxBuffer: 1e8 }, (e, said, cried) => { try { rows.push(...JSON.parse(said)); } catch { rows.push({ part: j[0], name: j[1], broke: cried.slice(-400) || String(e) }); } done(); })); };
+const run = async () => { for (let j; (j = jobs.shift());) await new Promise((done) => execFile(process.execPath, [fileURLToPath(import.meta.url), '--one', ...j], { maxBuffer: 1e8 }, (e, said, cried) => { try { rows.push(...JSON.parse(said)); } catch { rows.push({ part: j[0], name: j[1], broke: cried.slice(-400) || String(e) }); } done(); })); };
 await Promise.all(Array.from({ length: +process.env.AT_ONCE || 6 }, run));
 rows.sort((a, b) => (a.part + a.name).localeCompare(b.part + b.name));
 

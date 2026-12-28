@@ -283,7 +283,7 @@ function cleaned(r) {
   $('download').download = `${$('name').textContent.replace(/\.\w+$/, '')} (clean).3mf`;
   $('download').textContent = `${r.ready ? 'Download' : 'Download it anyway'} (${(r.bytes.length / 1e6).toFixed(1)} MB)`;
   const left = [...r.left];
-  if (r.invented >= 0.02) left.unshift(`We made up ${(100 * r.invented).toFixed(0)}% of the surface to close the holes. ${r.painted ? (r.colored ? 'Turn Color off to see it in blue.' : 'It’s the blue part.') : ''}`.trim());
+  if (r.invented >= 0.02) left.unshift(`We made up ${(100 * r.invented).toFixed(0)}% of the surface to close the holes. ${r.painted ? (r.colored ? 'It’s the blue part when Color is off.' : 'It’s the blue part.') : ''}`.trim());
   fill($('left'), left.map((t) => item('li', t)));
   $('closeall').hidden = !r.after.holes.length || document.querySelector('[name=holes]:checked').value === 'all';
   const ground = scan.ground && !floor && !(+$('cut').value > 0);
