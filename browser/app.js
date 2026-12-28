@@ -890,6 +890,12 @@ addEventListener('keydown', (e) => {
 addEventListener('load', () => setTimeout(() => import('./report.js').catch(() => {}), 1500)); // so that it's here if the internet isn't
 $('choices').onsubmit = (e) => e.preventDefault();
 addEventListener('resize', place);
+// when the buttons or the legend wrap onto more rows, what sits next to them moves out of the way
+const wraps = new ResizeObserver(() => {
+  for (const [name, box] of [['--over', 'tools'], ['--under', 'key']])
+    $('stage').style.setProperty(name, Math.max(0, $(box).offsetHeight - Math.min(...[...$(box).children].map((e) => e.offsetHeight || 99))) + 'px');
+});
+wraps.observe($('tools')); wraps.observe($('key'));
 
 let over = 0;
 addEventListener('dragenter', (e) => { e.preventDefault(); over++; $('drop').hidden = false; });
