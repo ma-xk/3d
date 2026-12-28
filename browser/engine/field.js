@@ -25,9 +25,10 @@ export function nearest(px, py, pz, ax, ay, az, bx, by, bz, cx, cy, cz, out) {
  * above zero outside. The grid has at most `most` points. Within a cell of the
  * surface they are exact. Further off they may be up to a quarter of a cell too
  * large, and never too small. With `folds`, pockets that are inside out where the
- * surface passes through itself count as inside too. */
-export function distances(v, f, cell, { most = 9e6, pad = 2, folds = false } = {}) {
-  const { lo, size } = bounds(v, f);
+ * surface passes through itself count as inside too. `part`, { lo, size }, keeps the
+ * grid to one place, though the whole surface still says what is inside. */
+export function distances(v, f, cell, { most = 9e6, pad = 2, folds = false, part = null } = {}) {
+  const { lo, size } = part || bounds(v, f);
   const fit = (c) => size.map((s) => Math.ceil(s / c) + 2 * pad + 1);
   while (fit(cell).reduce((a, b) => a * b, 1) > most) cell *= 1.03;
   const dim = fit(cell);

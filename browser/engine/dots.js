@@ -4,7 +4,7 @@
 // where that average is zero. Where there are no dots there is no surface, so gaps in
 // the scan stay holes, to be closed like any other.
 import { surface } from './field.js';
-import { Edges, bounds, keepFaces, next, shells } from './mesh.js';
+import { Edges, Groups, bounds, keepFaces, next, shells } from './mesh.js';
 import { compact, dropBad } from './repair.js';
 
 const K = 16; // how many neighbors say which way a dot faces
@@ -158,6 +158,29 @@ function agree(p, N, links, each) {
   }
 }
 
+/** Dots that aren't on anything: far from the rest for how close those are to each
+ * other, well off the patch their neighbors make, or in a small clump of their own. */
+function strays(gap, high, links, each, at) {
+  const n = gap.length;
+  const bad = new Uint8Array(n);
+  const usual = median(gap);
+  const rough = median(high);
+  const some = new Float64Array(each - 1);
+  const together = new Groups(n);
+  for (let i = 0; i < n; i++) {
+    for (let e = 1; e < each; e++) some[e - 1] = gap[links[each * i + e]];
+    some.sort();
+    const near = some[(each - 1) >> 1];
+    if ((gap[i] > 2.2 * near && gap[i] > 1.5 * usual) || high[i] > Math.max(1.2 * near, 6 * rough)) bad[i] = 1;
+  }
+  for (let i = 0; i < n; i++) if (!bad[i]) for (let e = 0; e < each; e++) { const j = links[each * i + e]; if (!bad[j] && Math.hypot(at[3 * i] - at[3 * j], at[3 * i + 1] - at[3 * j + 1], at[3 * i + 2] - at[3 * j + 2]) < 6 * Math.max(gap[i], usual)) together.join(i, j); }
+  const size = new Uint32Array(n);
+  for (let i = 0; i < n; i++) if (!bad[i]) size[together.find(i)]++;
+  const big = size.reduce((a, b) => Math.max(a, b), 0);
+  for (let i = 0; i < n; i++) if (!bad[i] && size[together.find(i)] < 0.01 * big) bad[i] = 1;
+  return bad;
+}
+
 const median = (list) => { const s = Float64Array.from(list).sort(); return s[s.length >> 1]; };
 
 /** `v` holds the dots, `n` which way each faces and `rgb` their colors, if the file
@@ -179,6 +202,8 @@ export function joinDots({ v, n = null, rgb = null }, { most = 3.2e7, tell = () 
   }
 
   let tree, N, gap, usual, links;
+  let lost = 0; // strays left out
+  let looks = 0;
   for (let round = 0; ; round++) {
     tell(0.1 * round);
     const count = now.v.length / 3;
@@ -189,6 +214,7 @@ export function joinDots({ v, n = null, rgb = null }, { most = 3.2e7, tell = () 
     gap = new Float64Array(count);
     links = new Uint32Array(8 * count);
     const thick = new Float64Array(count);
+    const high = new Float64Array(count); // how far it is off its patch
     const flat = new Float64Array(3 * count); // each dot, moved straight onto its patch
     const out = [0, 0, 0, 0, 0, 0];
     for (let i = 0; i < count; i++) {
@@ -198,15 +224,32 @@ export function joinDots({ v, n = null, rgb = null }, { most = 3.2e7, tell = () 
       thick[i] = flattest(p, id, m, out);
       N[3 * i] = out[0]; N[3 * i + 1] = out[1]; N[3 * i + 2] = out[2];
       const up = (p[3 * i] - out[3]) * out[0] + (p[3 * i + 1] - out[4]) * out[1] + (p[3 * i + 2] - out[5]) * out[2];
+      high[i] = Math.abs(up);
       const j = 3 * tree.order[i];
       for (let k = 0; k < 3; k++) flat[j + k] = p[3 * i + k] - up * out[k];
     }
     usual = median(gap);
     if (!usual) { if (round > 3) return null; now = thin(now, long / 1e5); continue; } // the same dots over and over
+    if (round === 0 && looks < 4) { // taking some out can lay bare a few more
+      const bad = strays(gap, high, links, 8, p);
+      const many = bad.reduce((s, x) => s + x, 0);
+      if (many && lost + many < 0.15 * good.length) {
+        const stay = [];
+        for (let i = 0; i < count; i++) if (!bad[i]) stay.push(tree.order[i]);
+        const only = (a) => { const o = new Float64Array(3 * stay.length); stay.forEach((i, j) => { for (let k = 0; k < 3; k++) o[3 * j + k] = a[3 * i + k]; }); return o; };
+        now = { v: only(now.v), n: now.n && only(now.n), rgb: now.rgb && only(now.rgb) };
+        lost += many;
+        looks++;
+        if (many < 0.0005 * count) looks = 4;
+        round--;
+        continue;
+      }
+    }
     // Dots that lie in a thick fuzz, not on a skin, are flattened and averaged a few at a time.
     if (median(thick) < 0.3 * usual || round === 4) break;
     now = thin({ ...now, v: flat }, 1.5 * usual);
   }
+  if (lost) Object.assign(box, bounds(now.v, Uint32Array.from({ length: now.v.length / 3 }, (_, i) => i)));
   const { p, order, near, id, d2 } = tree;
   const count = p.length / 3;
   if (now.n) for (let i = 0; i < count; i++) { const j = 3 * order[i]; if (N[3 * i] * now.n[j] + N[3 * i + 1] * now.n[j + 1] + N[3 * i + 2] * now.n[j + 2] < 0) for (let k = 0; k < 3; k++) N[3 * i + k] *= -1; } else agree(p, N, links, 8);
@@ -289,7 +332,7 @@ export function joinDots({ v, n = null, rgb = null }, { most = 3.2e7, tell = () 
   const big = Math.max(...own.size);
   const last = keepFaces(f, (t) => own.size[own.of[t]] >= Math.min(60, big));
   tell(1);
-  return { ...colored(s.v, last, ink), apart: usual, used: count, had: v.length / 3 };
+  return { ...colored(s.v, last, ink), apart: usual, used: count, strays: lost, had: v.length / 3 };
 }
 
 /** The mesh without the points nothing uses, its colors laid out by corner. */

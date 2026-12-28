@@ -47,18 +47,20 @@ async function punch(scan) {
     const mine = new Set(Array.from(gone));
     const errors = [];
     let rounded = 0;
+    let sharp = 0;
     let ms = 0;
-    for (const round of [false, true]) {
+    for (const [round, crisp] of [[false, false], [true, false], [true, true]]) {
       const start = performance.now();
-      const r = fillHoles(v, rest, (rim, ids) => ids.every((a) => mine.has(a)), null, () => round);
-      if (round) { ms = performance.now() - start; rounded = r.rounded; }
+      const r = fillHoles(v, rest, (rim, ids) => ids.every((a) => mine.has(a)), null, () => round, false, crisp);
+      if (round && !crisp) rounded = r.rounded;
+      if (crisp) { ms = performance.now() - start; sharp = r.sharp; }
       const patch = r.f.slice(rest.length);
       if (!patch.length) { errors.push(NaN); continue; }
       const points = 400;
       errors.push(Math.sqrt((total(off(scatter(v, gone, points), r.v, patch)) + total(off(scatter(r.v, patch, points), v, gone))) / (2 * points)) / (size * long));
     }
     if (errors.some(Number.isNaN)) continue;
-    all.get(size).push({ id: scan.id, film: errors[0], round: errors[1], rounded, ms });
+    all.get(size).push({ id: scan.id, film: errors[0], round: errors[1], crisp: errors[2], rounded, sharp, ms });
     k++;
   }
 }
@@ -80,5 +82,7 @@ for (const [size, list] of all) {
   const mean = (x) => x.reduce((s, y) => s + y, 0) / x.length;
   const turned = list.filter((x) => x.rounded);
   console.log(`${100 * size}% | ${list.length} | ${turned.length} | ${pc(median(list.map((x) => x.film)))} > ${pc(median(list.map((x) => x.round)))} | ${pc(mean(list.map((x) => x.film)))} > ${pc(mean(list.map((x) => x.round)))} | ${turned.filter((x) => x.round < x.film).length} of ${turned.length} | ${Math.max(...turned.map((x) => x.round / x.film)).toFixed(1)} | ${Math.max(...list.map((x) => x.ms)).toFixed(0)} ms`);
+  const cut = list.filter((x) => x.sharp);
+  if (cut.length) console.log(`   sharp edges carried across ${cut.length}: typical error ${pc(median(cut.map((x) => x.round)))} > ${pc(median(cut.map((x) => x.crisp)))}, average ${pc(mean(cut.map((x) => x.round)))} > ${pc(mean(cut.map((x) => x.crisp)))}, closer in ${cut.filter((x) => x.crisp < x.round).length}, worst ratio ${Math.max(...cut.map((x) => x.crisp / x.round)).toFixed(1)}${process.env.WORST ? cut.sort((a, b) => b.crisp / b.round - a.crisp / a.round).map((x) => `\n     ${x.id} ${pc(x.round)} > ${pc(x.crisp)}`).join('') : ''}`);
   if (process.env.WORST) console.log(turned.sort((a, b) => b.round / b.film - a.round / a.film).slice(0, 5).map((x) => `   ${x.id} ${pc(x.film)} > ${pc(x.round)}`).join('\n'));
 }

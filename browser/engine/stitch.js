@@ -4,17 +4,27 @@
 import { countCrossings } from './cross.js';
 import { rimLoops } from './fill.js';
 import { finder } from './hollow.js';
-import { Edges, bounds, keepFaces, next, prev, shells } from './mesh.js';
+import { Edges, bounds, dist, keepFaces, next, prev, shells } from './mesh.js';
 import { spread } from './repair.js';
 
 /** Lays bridges of two triangles across narrow gaps, so that each gap becomes a
  * row of small holes. Without them, both sides would be closed on their own.
  * `may(ids)` says whether a rim may be closed at all. */
 export function bridge(v, f, may = () => true) {
+  const one = span(v, f, may, false);
+  const two = span(v, one.f, may, true);
+  return { f: two.f, joined: one.joined + two.joined };
+}
+
+/** With `whole`, crosses wider gaps, where a part was cut right through. Then both
+ * rims have to look straight at each other nearly all the way round. */
+function span(v, f, may, whole) {
   const edges = new Edges(f, v.length / 3);
-  const loops = rimLoops(f, edges.rims()).filter((l) => l.length > 2 && may(l.map((h) => f[h])));
   const long = Math.max(...bounds(v, f).size);
-  const most = 0.06 * long; // the widest gap to join
+  const most = (whole ? 0.2 : 0.06) * long; // the widest gap to join
+  const see = whole ? 0.75 : 0.35;
+  const loops = rimLoops(f, edges.rims()).filter((l) => l.length > 2 && may(l.map((h) => f[h])) && (!whole || l.reduce((s, h) => s + dist(v, f[h], f[next(h)]), 0) > 0.15 * long));
+  if (whole && (loops.length < 2 || loops.length > 60)) return { f, joined: 0 };
   const E = []; // every rim edge: its middle, the way off the surface, and the way the surface faces
   const all = new Float64Array(loops.length);
   loops.forEach((loop, l) => loop.forEach((h) => {
@@ -45,10 +55,10 @@ export function bridge(v, f, may = () => true) {
       const d = g.m.map((c, k) => c - e.m[k]);
       const gap = Math.hypot(...d);
       if (gap >= off || i === j) continue;
-      if (g.l === e.l && around(i, j) < 4 * gap + 3 * e.size) continue;
+      if (g.l === e.l && (whole || around(i, j) < 4 * gap + 3 * e.size)) continue;
       const look = gap < 0.2 * e.size ? 1 : (d[0] * e.o[0] + d[1] * e.o[1] + d[2] * e.o[2]) / gap;
       const back = gap < 0.2 * e.size ? 1 : -(d[0] * g.o[0] + d[1] * g.o[1] + d[2] * g.o[2]) / gap;
-      if (look < 0.35 || back < 0.35 || e.n[0] * g.n[0] + e.n[1] * g.n[1] + e.n[2] * g.n[2] < 0.3) continue;
+      if (look < see || back < see || e.n[0] * g.n[0] + e.n[1] * g.n[1] + e.n[2] * g.n[2] < 0.3) continue;
       off = gap;
       best = j;
     }
@@ -59,8 +69,9 @@ export function bridge(v, f, may = () => true) {
   mate.forEach(({ j, gap }, i) => {
     if (j < 0) return;
     const k = E[i].l < E[j].l ? `${E[i].l},${E[j].l}` : `${E[j].l},${E[i].l}`;
-    const r = runs.get(k) || { long: 0, gap: 0, list: [] };
+    const r = runs.get(k) || { long: 0, gap: 0, list: [], of: new Map([[E[i].l, 0], [E[j].l, 0]]) };
     r.long += E[i].size / 2;
+    r.of.set(E[i].l, r.of.get(E[i].l) + E[i].size);
     r.gap += (gap * E[i].size) / 2;
     const m = mate[j].j;
     if (m >= 0 && Math.hypot(...E[m].m.map((x, q) => x - E[i].m[q])) < 2 * gap + 3 * E[i].size) r.list.push([gap, i, j]);
@@ -71,7 +82,7 @@ export function bridge(v, f, may = () => true) {
   let joined = 0;
   for (const r of runs.values()) {
     const wide = r.gap / r.long;
-    if (r.long < 2.5 * wide) continue;
+    if (r.long < 2.5 * wide || (whole && [...r.of].some(([l, on]) => on < 0.8 * all[l]))) continue;
     const laid = [];
     r.list.sort((a, b) => a[0] - b[0]);
     for (const [gap, i, j] of r.list) {
@@ -100,8 +111,8 @@ export function bridge(v, f, may = () => true) {
 }
 
 /** Finds open pieces that lie on top of a larger one, and trims them back to
- * where that one has nothing. */
-export function trimLayers(v, f) {
+ * where that one has nothing. `copies` names closed pieces to treat the same way. */
+export function trimLayers(v, f, copies = []) {
   const nv = v.length / 3;
   const parts = shells(f, nv);
   if (parts.n < 2 || parts.n > 200) return { f, trimmed: 0 };
@@ -121,7 +132,9 @@ export function trimLayers(v, f) {
   const edges = new Edges(f, nv);
   const rim = new Set(); // the points on any open rim
   for (const h of edges.rims()) { open.add(parts.of[(h / 3) | 0]); rim.add(f[h]).add(f[next(h)]); }
-  const order = Array.from({ length: parts.n }, (_, i) => i).sort((a, b) => area[b] - area[a]);
+  const again = new Set(copies.map((t) => parts.of[t]));
+  for (const c of again) open.add(c);
+  const order = Array.from({ length: parts.n }, (_, i) => i).sort((a, b) => again.has(a) - again.has(b) || area[b] - area[a]);
   const gone = new Uint8Array(nt);
   let base = [order[0]];
   let trimmed = 0;

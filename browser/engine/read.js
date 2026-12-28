@@ -41,7 +41,7 @@ export async function read(name, bytes, beside = [], tell = () => {}) {
     mesh.v = joined.v;
     mesh.f = joined.f;
     mesh.paint = joined.rgb && { rgb: joined.rgb, uv: null, image: null, images: [] };
-    mesh.notes = [`This is a point cloud: ${many} dots with no surface between them. We joined them into one. Where dots are missing, it has holes to close.`];
+    mesh.notes = [`This is a point cloud: ${many} dots with no surface between them. We joined them into one. Where dots are missing, it has holes to close.${joined.strays > 9 ? ` We left out ${joined.strays.toLocaleString('en-US')} stray dots that weren’t on any surface.` : ''}`];
   }
   if (!mesh.f.length) throw new ReadError('The file has no triangles in it.');
   const nv = mesh.v.length / 3;

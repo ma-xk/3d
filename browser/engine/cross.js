@@ -104,6 +104,10 @@ function pierces(p, q, [a, b, c]) {
   const sp = side(a, b, c, p);
   const sq = side(a, b, c, q);
   if (sp * sq >= 0) return false;
+  // On a flat wall both are only the noise of rounding, not a real crossing.
+  const n = cross(minus(b, a), minus(c, a));
+  const least = 1e-13 * (Math.abs(n[0]) + Math.abs(n[1]) + Math.abs(n[2])) * (Math.abs(p[0] - a[0]) + Math.abs(p[1] - a[1]) + Math.abs(p[2] - a[2]) + Math.abs(q[0] - a[0]) + Math.abs(q[1] - a[1]) + Math.abs(q[2] - a[2]));
+  if (Math.abs(sp) < least || Math.abs(sq) < least) return false;
   const x = side(p, q, a, b);
   const y = side(p, q, b, c);
   const z = side(p, q, c, a);

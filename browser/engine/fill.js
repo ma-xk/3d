@@ -3,6 +3,7 @@
 // then relaxed like a soap film, and rounded where the surface around it is round.
 import { Edges, bounds, cross, describeRim, dist, dot, len, next, prev, sub } from './mesh.js';
 import { countCrossings } from './cross.js';
+import { lookAround, press, split } from './creases.js';
 import { bend, facing, trust } from './curve.js';
 
 const MOST = 9000; // new points in a patch; rounding more than this takes too long
@@ -229,11 +230,37 @@ function film(pts, n, tris, cot) {
   }
 }
 
+/** A patch with the sharp edges around it carried across, or null if there are none. */
+function sharpen(P, n, cut, beside, taken) {
+  const all = [...P];
+  for (const p of cut.extra) all.push(...p);
+  const pts = all.slice();
+  const tris = [];
+  const used = new Set(); // a line between two rim points can only be in one part
+  const key = (a, b) => Math.min(a, b) * 67108864 + Math.max(a, b);
+  for (const { loop, sheet } of cut.parts) {
+    const m = loop.length;
+    const Q = new Float64Array(3 * m);
+    loop.forEach((a, i) => { for (let k = 0; k < 3; k++) Q[3 * i + k] = all[3 * a + k]; });
+    const near = loop.map((a, i) => (a < n && loop[(i + 1) % m] === (a + 1) % n ? beside[a] : null));
+    const no = (i, k) => { const [a, b] = [loop[i], loop[k]]; return used.has(key(a, b)) || (a < n && b < n && taken(a, b)) || (Math.abs(i - k) !== 1 && Math.abs(i - k) !== m - 1 && a >= n && b >= n); };
+    const plain = coverAny(Q, loop.map((_, i) => i), near, no);
+    if (!plain) return null;
+    const fine = refine(Q, m, plain, no, null, true, null);
+    press(fine.pts, m, sheet);
+    const base = pts.length / 3 - m;
+    for (let i = 3 * m; i < fine.pts.length; i++) pts.push(fine.pts[i]);
+    for (const t of fine.tris) { const g = t.map((a) => (a < m ? loop[a] : base + a)); tris.push(g); for (let k = 0; k < 3; k++) if (g[k] < n + cut.extra.length && g[(k + 1) % 3] < n + cut.extra.length) used.add(key(g[k], g[(k + 1) % 3])); }
+  }
+  return { pts, tris };
+}
+
 /** Closes every hole that `wanted` accepts. `box` gives the walls and flat base
  * for an open underside that no patch can cover without cutting through it.
  * `round` says which holes may follow the surface around them. With `slab`, a wide
- * opening whose patch cuts through always gets the base, whatever that cuts. */
-export function fillHoles(v, f, wanted, box = null, round = () => true, slab = false) {
+ * opening whose patch cuts through always gets the base, whatever that cuts.
+ * `crisp` carries sharp edges across. */
+export function fillHoles(v, f, wanted, box = null, round = () => true, slab = false, crisp = true) {
   const nv = v.length / 3;
   const edges = new Edges(f, nv);
   const loops = rimLoops(f, edges.rims());
@@ -241,6 +268,7 @@ export function fillHoles(v, f, wanted, box = null, round = () => true, slab = f
   const skipped = [];
   let failed = 0;
   let heading = null;
+  let around = null;
   const model = bounds(v, f);
   for (const loop of loops) {
     const ids = loop.map((h) => f[h]);
@@ -269,14 +297,20 @@ export function fillHoles(v, f, wanted, box = null, round = () => true, slab = f
     const fine = refine(P, n, plain.map((t) => [...t]), taken, null, true, lean);
     const p = { rim, ring, plain: { pts: Array.from(P), tris: plain }, fine, use: 'fine' };
     patches.push(p);
-    if (!fine.round) continue;
+    if (may && crisp && n > 7) {
+      around ||= lookAround(v, f);
+      const cut = split(v, f, around, ring, ring.map((_, i) => (loop[(2 * n - 2 - i) % n] / 3) | 0));
+      p.sharp = cut && sharpen(P, n, cut, beside, taken);
+    }
+    if (!fine.round) { if (p.sharp) p.use = 'sharp'; continue; }
     const curved = fine.round(follow);
     // A cap that turns by 75 degrees rises 0.38 of its width. Anything well past that went wrong.
     let rise = 0;
     if (curved) for (let i = 3 * n; i < fine.pts.length; i += 3) rise = Math.max(rise, Math.hypot(curved.pts[i] - fine.pts[i], curved.pts[i + 1] - fine.pts[i + 1], curved.pts[i + 2] - fine.pts[i + 2]));
     if (curved && rise < 0.5 * rim.span) { p.curved = curved; p.use = 'curved'; }
+    if (p.sharp) p.use = 'sharp';
   }
-  if (!patches.length) return { v, f, filled: 0, added: 0, failed, skipped, invented: 0, boxed: 0, rounded: 0 };
+  if (!patches.length) return { v, f, filled: 0, added: 0, failed, skipped, invented: 0, boxed: 0, rounded: 0, sharp: 0 };
 
   const build = () => {
     const extra = [];
@@ -310,7 +344,13 @@ export function fillHoles(v, f, wanted, box = null, round = () => true, slab = f
   // taken out and closed again later.
   let mesh = build();
   let smooth = cuts(mesh);
-  const few = (p, i) => p.use === 'curved' && smooth[i] <= 0.01 * p.curved.tris.length;
+  const blunt = (p, i) => p.use === 'sharp' && smooth[i] > 0.02 * p.sharp.tris.length;
+  if (patches.some(blunt)) { // an edge that would cut through something isn't there
+    patches.forEach((p, i) => { if (blunt(p, i)) p.use = p.curved ? 'curved' : 'fine'; });
+    mesh = build();
+    smooth = cuts(mesh);
+  }
+  const few = (p, i) => p.use === 'sharp' || (p.use === 'curved' && smooth[i] <= 0.01 * p.curved.tris.length);
   if (patches.some((p, i) => smooth[i] && p.use === 'curved' && !few(p, i))) {
     patches.forEach((p, i) => { if (smooth[i] && p.use === 'curved' && !few(p, i)) p.use = 'fine'; });
     const film = cuts(build());
@@ -336,7 +376,7 @@ export function fillHoles(v, f, wanted, box = null, round = () => true, slab = f
     }
   }
   const area = patches.reduce((s, p) => s + p[p.use].tris.reduce((q, t) => q + len(face(p[p.use].pts, ...t)) / 2, 0), 0);
-  return { v: mesh.v, f: mesh.f, filled: patches.length, added: (mesh.f.length - f.length) / 3, failed, skipped, invented: area, boxed: patches.filter((p) => p.use === 'box').length, rounded: patches.filter((p) => p.use === 'curved').length };
+  return { v: mesh.v, f: mesh.f, filled: patches.length, added: (mesh.f.length - f.length) / 3, failed, skipped, invented: area, boxed: patches.filter((p) => p.use === 'box').length, rounded: patches.filter((p) => p.use === 'curved').length, sharp: patches.filter((p) => p.use === 'sharp').length };
 }
 
 /** True for a wide opening with a level rim and the whole model on one side of

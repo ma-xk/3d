@@ -5,16 +5,21 @@ import { countCrossings } from './cross.js';
 import { fillHoles, rimLoops } from './fill.js';
 import * as fix from './repair.js';
 import { ReadError, UNITS, UNIT_NAMES, threeMF } from './read.js';
+import { settleGhosts } from './ghosts.js';
 import { hollow } from './hollow.js';
+import { dropInner, openJoints } from './inner.js';
 import { repaint, sameColors } from './paint.js';
+import { partHere, renew } from './patch.js';
 import { removeSpots, smoothSpots, spotPoints } from './pick.js';
 import { rebuild } from './rebuild.js';
 import { smallHole } from './small.js';
+import { loft } from './loft.js';
 import { drain, fillIn, pockets } from './pockets.js';
 import { fits } from './printer.js';
 import { bridge, trimLayers } from './stitch.js';
 import { mirrorPatch } from './mirror.js';
 import { STRENGTHS, smooth } from './smooth.js';
+import { flatten } from './spikes.js';
 import { thicken } from './thicken.js';
 import { write } from './write.js';
 
@@ -23,6 +28,8 @@ export const DEFAULTS = {
   scale: 1, // times this, for a file whose size is simply wrong
   weld: 0.001, // mm
   specks: 0.01, // drop pieces smaller than this share of the main one
+  spikes: true, // lay points flat that shoot out of the surface
+  inner: true, // take out solids inside other solids, and join ones that run into each other
   holes: null, // mm across; null means small for its size, Infinity closes every hole
   round: true, // let a patch follow the surface around its hole
   stitch: true, // join edges that face each other, and trim second passes over the same surface
@@ -42,7 +49,7 @@ export const DEFAULTS = {
   up: null, // which way in the scan is up: [x, y, z]
   cut: 0, // mm to slice off the bottom, once it is upright
   picks: [], // choices for single holes: { center, span, close }, in mm
-  edits: [], // parts to delete or smooth: { kind, spots, loose }, with spots placed as in the file
+  edits: [], // parts to delete, smooth, rebuild, or part from what they touch: { kind, spots, loose }, with spots placed as in the file
   drops: [], // loose pieces to take out, each given by one of its points
 };
 
@@ -206,8 +213,15 @@ async function repair(file, options, tell, simplify) {
   sweep();
   if (!f.length) throw new ReadError('Nothing is left after removing broken triangles.');
   ({ v, f } = fix.compact(v, f));
+  const alone = bounds(v, f).size;
+  let spiky = 0;
+  if (o.spikes) {
+    const s = flatten(v, f);
+    v = s.v;
+    spiky = s.count;
+    if (spiky) step('Spikes', `Flattened ${many(spiky, 'spike')} where the scanner misjudged the distance. The tallest was ${mm(s.tallest)} mm.`);
+  }
   let wanted = bounds(v, f).size;
-  const alone = wanted;
   let dropped = 0;
   let twists = 0;
   let trimmed = '';
@@ -217,13 +231,14 @@ async function repair(file, options, tell, simplify) {
   tell('Untangling the surface', 0.42);
   const tangle = { crowded: 0, removed: 0, parted: 0, split: 0 };
   const facing = { agreed: 0, turned: 0 };
-  const filled = { holes: 0, added: 0, area: 0, boxed: 0, rounded: 0 };
+  const filled = { holes: 0, added: 0, area: 0, boxed: 0, rounded: 0, sharp: 0 };
   const base = { added: 0, area: 0 };
   const flat = (rim, ids) => floor !== null && ids.every((a) => Math.abs(v[3 * a + 2] - floor) <= ON);
   let joined = 0; // rims that faced each other
   let copied = 0; // triangles taken from the other side
   let areaCopied = 0;
   let layers = 0; // second passes over the same surface
+  let ghost = 0; // how far off the worst of them was
   const holes = []; // every hole there was to close, for the page to show
   const settle = () => {
     const u = fix.untangle(v, f);
@@ -259,6 +274,7 @@ async function repair(file, options, tell, simplify) {
       base.area += b.area;
     }
     let plain = null; // the surface without anything joined
+    let single = null; // and without anything copied
     let mine = null; // the points of the rims to close, from before they were joined
     if (list) {
       mine = new Set();
@@ -274,6 +290,7 @@ async function repair(file, options, tell, simplify) {
         plain = f;
         const m = o.mirror && o.round && around.length ? mirrorPatch(v, f, around) : null;
         if (m) {
+          single = { v, f };
           copied = m.f.length / 3 - f.length / 3;
           filled.added += copied;
           for (let t = f.length; t < m.f.length; t += 3) areaCopied += len(normal(m.v, m.f[t], m.f[t + 1], m.f[t + 2])) / 2;
@@ -296,6 +313,12 @@ async function repair(file, options, tell, simplify) {
       const other = fill();
       if (other.boxed < filling.boxed) { filling = other; joined = 0; } else f = kept;
     }
+    if (single && filling.boxed && !o.rebuild) { // nor should a copy that doesn't fit lead to one
+      const kept = { v, f };
+      ({ v, f } = single);
+      const other = fill();
+      if (other.boxed < filling.boxed) { filling = other; filled.added -= copied; filled.area -= areaCopied; copied = 0; areaCopied = 0; joined = 0; } else ({ v, f } = kept);
+    }
     v = filling.v;
     f = filling.f;
     filled.holes += filling.filled;
@@ -303,6 +326,7 @@ async function repair(file, options, tell, simplify) {
     filled.area += filling.invented;
     filled.boxed += filling.boxed;
     filled.rounded += filling.rounded;
+    filled.sharp += filling.sharp;
     if (filling.boxed || filling.rounded || (list && copied)) { // a new base makes the model taller, and so can a rounded top. Both are meant.
       const size = bounds(v, f).size;
       const by = Math.hypot(...size.map((x, k) => x - wanted[k]));
@@ -312,9 +336,17 @@ async function repair(file, options, tell, simplify) {
     }
     return filling.filled;
   };
+  const closeAll = () => { // for gaps we made ourselves
+    const r = fillHoles(v, f, () => true, null, () => true);
+    ({ v, f } = r);
+    return r.filled;
+  };
   if (any && o.stitch) { // while every piece still faces the way it was scanned
-    const l = trimLayers(v, f);
+    const g = settleGhosts(v, f);
+    const l = trimLayers(g.v, f, g.copies);
     if (l.trimmed) {
+      v = g.v;
+      ghost = g.off;
       layers = l.trimmed;
       ({ v, f } = fix.compact(v, l.f));
       wanted = bounds(v, f).size;
@@ -372,6 +404,42 @@ async function repair(file, options, tell, simplify) {
       if (then && then.count < now.count && m.holes.length <= old.holes.holes.length && m.openEdges <= old.holes.openEdges + 4 && m.shells <= old.holes.shells && size) { now = then; rebuilt += taken; } else ({ v, f, wanted, removed, specks } = old, Object.assign(filled, old.filled), Object.assign(base, old.base), Object.assign(tangle, old.tangle));
     }
   };
+  let missed = ''; // what couldn't be done to a selection
+  for (const e of edits) {
+    if (e.kind !== 'rebuild' && e.kind !== 'part') continue;
+    const again = e.kind === 'rebuild';
+    tell(again ? 'Rebuilding your selection' : 'Splitting it where you marked', 0.6);
+    const yes = spotPoints(v, f, e.spots, Math.max(...bounds(v, f).size), e.loose);
+    const r = (again ? renew : partHere)(v, f, yes);
+    if (r) {
+      ({ v, f } = fix.compact(r.v, r.f));
+      settle();
+      wanted = bounds(v, f).size;
+      grew = true;
+      step(again ? 'Rebuilt part' : 'Split', again ? `Gave the part you selected a new surface. Details smaller than about ${mm(r.cell)} mm are gone there, and the rest is as it was.` : `Cut a ${mm(r.gap)} mm gap where you marked it, and closed both sides.${r.pieces > 1 ? ` That makes ${many(r.pieces, 'piece')}.` : ''}`);
+    } else missed = again ? 'We couldn’t rebuild a part you selected. Try selecting a little more around it, or rebuild the whole surface under More options.' : 'We couldn’t split it where you marked it. Brush a narrow band along the join, all the way around it.';
+  }
+  let sunk = 0; // solids inside others
+  let fused = 0; // and ones that ran into each other
+  if (o.inner && any) {
+    const d = dropInner(v, f);
+    if (d.dropped) { sunk = d.dropped; ({ v, f } = fix.compact(v, d.f)); }
+    const j = openJoints(v, f);
+    if (j) {
+      const [old, was] = [{ v, f, wanted, grew, taller, filled: { ...filled }, base: { ...base }, tangle: { ...tangle }, facing: { ...facing }, removed, specks, twists }, measure(v, f)];
+      const crossed = countCrossings(v, f, { seconds: 8 });
+      f = j.f;
+      settle();
+      f = loft(v, f, 0.04 * Math.max(...was.size)).f;
+      settle();
+      for (let k = 0; k < 4 && closeAll(); k++) settle();
+      const now = measure(v, f);
+      const cut = countCrossings(v, f, { seconds: 8 });
+      const size = now.size.every((x, k) => Math.abs(x - was.size[k]) <= Math.max(0.005 * was.size[k], 0.05));
+      if (cut && crossed && cut.count < crossed.count && now.shells < was.shells && now.openEdges <= was.openEdges && size) fused = j.met;
+      else ({ v, f, wanted, grew, taller, removed, specks, twists } = old, Object.assign(filled, old.filled), Object.assign(base, old.base), Object.assign(tangle, old.tangle), Object.assign(facing, old.facing));
+    }
+  }
   tell('Smoothing out overlaps', 0.62);
   uncross();
   step('Specks', !(o.specks > 0) ? 'Left alone, as you asked.' : removed ? `Removed ${many(removed, 'loose piece')} (${many(specks, 'triangle')}).${uncut.some((x, k) => Math.abs(x - alone[k]) > 0.05) ? ` Without them the model is ${alone.map(mm).join(' × ')} mm.` : ''}` : 'None.', removed > 0);
@@ -380,9 +448,11 @@ async function repair(file, options, tell, simplify) {
   if (o.drops.length) step('Pieces', `Removed ${many(dropped, 'piece')} you chose.`, dropped > 0);
   if (floor !== null) step('Base', `Cut ${mm(o.cut)} mm off the bottom${base.added ? ' and closed it with a flat base' : ''}.`);
   const kept = holes.filter((h) => !h.close && chosen(o.picks, h)).length;
-  step('Holes', !any ? 'Left open, as you asked.' : filled.holes ? `Closed ${many(filled.holes, 'hole')} with ${many(filled.added, 'new triangle')}.${filled.boxed ? ' The open underside got a flat base.' : ''}${filled.rounded ? ` ${filled.rounded === filled.holes ? (filled.holes === 1 ? 'It follows' : 'They follow') : `${n(filled.rounded)} of them ${filled.rounded === 1 ? 'follows' : 'follow'}`} the curve of the surface around ${filled.rounded === 1 ? 'it' : 'them'}.` : ''}${taller}${kept ? ` Left ${many(kept, 'other')} open, as you asked.` : ''}` : before.holes.length ? 'None small enough to close.' : 'None.', filled.holes > 0);
+  step('Holes', !any ? 'Left open, as you asked.' : filled.holes ? `Closed ${many(filled.holes, 'hole')} with ${many(filled.added, 'new triangle')}.${filled.boxed ? ' The open underside got a flat base.' : ''}${filled.rounded ? ` ${filled.rounded === filled.holes ? (filled.holes === 1 ? 'It follows' : 'They follow') : `${n(filled.rounded)} of them ${filled.rounded === 1 ? 'follows' : 'follow'}`} the curve of the surface around ${filled.rounded === 1 ? 'it' : 'them'}.` : ''}${filled.sharp ? ` Carried sharp edges across ${filled.sharp === filled.holes ? (filled.holes === 1 ? 'it' : 'them') : `${n(filled.sharp)} of them`}.` : ''}${taller}${kept ? ` Left ${many(kept, 'other')} open, as you asked.` : ''}` : before.holes.length ? 'None small enough to close.' : 'None.', filled.holes > 0);
 
-  if (layers) step('Second passes', `Trimmed ${many(layers, 'layer')} that lay on top of the same surface, and kept the parts that fill its holes.`);
+  if (sunk) step('Inside parts', `Took out ${many(sunk, 'solid')} that sat wholly inside another. It makes no difference to the print.`);
+  if (fused) step('Merged parts', `Made one solid of ${n(fused)} that ran into each other, without the ends inside.`);
+  if (layers) step('Second passes', `Trimmed ${many(layers, 'layer')} that lay on top of the same surface, and kept the parts that fill its holes.${ghost > 0.05 ? ` The scanner had lost its place, by up to ${mm(ghost)} mm, so we moved ${layers === 1 ? 'it' : 'them'} back first.` : ''}`);
   if (copied) step('Mirrored', 'Both sides of it match, so what was missing on one side was copied from the other.');
   if (joined) step('Gaps', `Joined ${many(joined, 'pair')} of edges that faced each other across a narrow gap.`);
   if (rebuilt) step('Overlaps', `Rebuilt ${many(rebuilt, 'triangle')} that cut through others or sat next to them.`);
@@ -455,6 +525,7 @@ async function repair(file, options, tell, simplify) {
     step('Fewer triangles', `Went from ${n(from)} to ${n(f.length / 3)}.`);
   }
   const notes = [];
+  if (missed) notes.push(missed);
   if (stuck) notes.push('We couldn’t smooth a part you selected without making the surface cut through itself. Try selecting a little less.');
   if (o.thicken > 0) {
     tell('Thickening thin walls', 0.68);

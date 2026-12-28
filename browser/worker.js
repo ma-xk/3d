@@ -219,7 +219,7 @@ onmessage = async ({ data }) => {
       const { kind, chosen } = data.edit;
       const all = [];
       let ours = 0;
-      chosen.forEach((x, t) => { if (!x) return; if (t < real) all.push(t); else { ours++; if (kind === 'smooth' || !was) all.push(t); } });
+      chosen.forEach((x, t) => { if (!x) return; if (t < real) all.push(t); else { ours++; if (kind !== 'delete' || !was) all.push(t); } });
       let at = new Float64Array(9 * all.length);
       all.forEach((t, i) => { for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) at[9 * i + 3 * j + k] = was ? was[3 * f[3 * t + j] + k] : v[3 * f[3 * t + j] + k] + (k === 2 ? lowered : 0); });
       if (o.up) at = turnUp(at, o.up, true);

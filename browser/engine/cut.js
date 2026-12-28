@@ -22,22 +22,22 @@ export function turnUp(v, up, back = false) {
   return out;
 }
 
-/** Keeps what is above z = h. The slice is left open. */
-export function slice(v, f, h) {
+/** Keeps the part of a surface where the points' `high` is zero or more, cutting
+ * triangles where it changes sign. The cut is left open. */
+export function clip(v, f, high) {
   const extra = [];
   const made = new Map();
   const base = v.length / 3;
-  const above = (a) => v[3 * a + 2] >= h;
+  const above = (a) => high[a] >= 0;
   const between = (a, b) => { // always worked out from the lower number, so neighbors get the same point
     if (a > b) [a, b] = [b, a];
-    const [za, zb] = [v[3 * a + 2], v[3 * b + 2]];
-    if (za === h) return a;
-    if (zb === h) return b;
+    if (high[a] === 0) return a;
+    if (high[b] === 0) return b;
     const key = a * 67108864 + b;
     if (!made.has(key)) {
-      const s = (h - za) / (zb - za);
+      const s = -high[a] / (high[b] - high[a]);
       made.set(key, base + extra.length / 3);
-      extra.push(v[3 * a] + s * (v[3 * b] - v[3 * a]), v[3 * a + 1] + s * (v[3 * b + 1] - v[3 * a + 1]), h);
+      for (let k = 0; k < 3; k++) extra.push(v[3 * a + k] + s * (v[3 * b + k] - v[3 * a + k]));
     }
     return made.get(key);
   };
@@ -60,6 +60,13 @@ export function slice(v, f, h) {
   w.set(v);
   w.set(extra, v.length);
   return { v: w, f: Uint32Array.from(out), removed };
+}
+
+/** Keeps what is above z = h. The slice is left open. */
+export function slice(v, f, h) {
+  const r = clip(v, f, Float64Array.from({ length: v.length / 3 }, (_, a) => v[3 * a + 2] - h));
+  for (let i = v.length + 2; i < r.v.length; i += 3) r.v[i] = h;
+  return r;
 }
 
 const area2 = (P, r) => { let s = 0; for (let i = 0; i < r.length; i++) { const a = r[i]; const b = r[(i + 1) % r.length]; s += P[a][0] * P[b][1] - P[b][0] * P[a][1]; } return s; };

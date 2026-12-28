@@ -233,7 +233,7 @@ function around([i, j, k], a) {
 
 /** One better move, from pairs of a place and where it should be: each {p, q, n, w}
  * pulls p toward the plane through q that faces n. */
-function nudge(pairs, mid, long) {
+export function nudge(pairs, mid, long) {
   const M = Array.from({ length: 6 }, () => new Float64Array(7));
   let all = 0;
   for (const { p, q, n, w } of pairs) {
