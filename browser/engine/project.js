@@ -14,7 +14,7 @@ export async function pack({ name, scans, laid = null, choices, parts = [] }) {
     app: 'Scanmender', version: VERSION, name, laid, choices,
     scans: scans.map((s, i) => {
       const add = (n, bytes, k) => { const path = `scans/${i + 1}/${k}-${n.replace(/^.*[\\/]/, '')}`; files.push([path, bytes]); return { name: n, path }; };
-      return { ...add(s.name, s.bytes, 0), beside: s.beside.map(([n, bytes], k) => add(n, bytes, k + 1)) };
+      return { ...add(s.name, s.bytes, 0), full: s.full, beside: s.beside.map(([n, bytes], k) => add(n, bytes, k + 1)) };
     }),
     parts: parts.map(({ kind, spots, loose }, i) => {
       const path = `parts/${i + 1}`;
@@ -45,7 +45,8 @@ export async function unpack(bytes) {
     for (const s of list(about.scans).slice(0, 12)) {
       const beside = [];
       for (const b of list(s.beside)) beside.push([String(b.name), await get(b.path)]);
-      scans.push({ name: String(s.name), bytes: await get(s.path), beside });
+      const full = number(s.full?.had) && number(s.full?.by) && s.full.by >= 0 ? { had: s.full.had, by: s.full.by } : undefined;
+      scans.push({ name: String(s.name), bytes: await get(s.path), beside, ...(full && { full }) });
     }
     if (!scans.length) throw new Error('empty');
     const parts = [];

@@ -62,7 +62,7 @@ function open(name, files, now = true, keep = null) {
   clear(name);
   progress('Reading the file', 0.02);
   for (const f of files) sources.push({ id: f.id = String(++ids), name: f.name, file: f.file, beside: f.beside.map(([n, , file]) => [n, file]) });
-  worker.postMessage({ job, files: files.map(({ id, name, bytes, beside }) => ({ id, name, bytes, beside: beside.map(([n, b]) => [n, b]) })), keep }, files.map((f) => f.bytes.buffer));
+  worker.postMessage({ job, files: files.map(({ id, name, bytes, file, beside }) => ({ id, name, bytes, file: bytes ? null : file, beside: beside.map(([n, b]) => [n, b]) })), keep }, files.filter((f) => f.bytes).map((f) => f.bytes.buffer));
   if (now) reveal();
 }
 
@@ -143,7 +143,7 @@ function receive(data) {
   else if (data.stl) save(new Blob([data.stl], { type: 'model/stl' }), 'clean', 'stl');
   else if (data.beside) facing(data.beside);
   else if (data.unpinned) { progress('', 1); match.busy = false; pinned(data.unpinned); }
-  else if (data.packed) { progress('', 1); save(new Blob([data.packed], { type: 'application/octet-stream' }), 'project', 'scanmender'); $('keepnote').textContent = 'Saved with your scans and every choice you made. Open that file here to carry on.'; }
+  else if (data.unpacked) { progress('', 1); $('keepnote').textContent = data.unpacked; } else if (data.packed) { progress('', 1); save(new Blob([data.packed], { type: 'application/octet-stream' }), 'project', 'scanmender'); $('keepnote').textContent = 'Saved with your scans and every choice you made. Open that file here to carry on.'; }
   else if (data.walls) painted(data.walls);
   else if (data.heat) heated(data.heat);
   else if (data.edit) edited(data.edit);
@@ -211,8 +211,8 @@ async function keep() {
   try {
     const load = async (name, f) => { bad = name; return new Uint8Array(await f.arrayBuffer()); };
     const files = [];
-    for (const s of sources) { const beside = []; for (const [n, f] of s.beside) beside.push([n, await load(n, f)]); files.push({ id: s.id, name: s.name, bytes: await load(s.name, s.file), beside }); }
-    if (mine === job) worker.postMessage({ job, pack: { name: $('name').textContent, files, choices: look(), parts: edits.map((i) => parts[i]) } }, files.map((f) => f.bytes.buffer));
+    for (const [i, s] of sources.entries()) { if (scan.light[i]) { files.push({ id: s.id }); continue; } const beside = []; for (const [n, f] of s.beside) beside.push([n, await load(n, f)]); files.push({ id: s.id, name: s.name, bytes: await load(s.name, s.file), beside }); }
+    if (mine === job) worker.postMessage({ job, pack: { name: $('name').textContent, files, choices: look(), parts: edits.map((i) => parts[i]) } }, files.filter((f) => f.bytes).map((f) => f.bytes.buffer));
   } catch { $('keepnote').textContent = `We couldn’t read ${bad} again. If it was moved or changed after you opened it, open it again first.`; }
   $('keep').disabled = false;
 }
@@ -991,12 +991,19 @@ const take = async (list) => {
   if (project) mains = [project];
   if (!mains.length) mains = files.slice(0, 1);
   if (!mains.length) return;
-  const load = async (f) => new Uint8Array(await f.arrayBuffer());
+  const load = async (f) => new Uint8Array(await f.arrayBuffer()); // but the engine reads a very big STL itself, a piece at a time
   const beside = files.filter((f) => !mains.includes(f) && /\.(mtl|png|jpe?g|webp)$/i.test(f.name));
   const more = adding;
   adding = false;
   if (more && scan && project) { $('trouble').hidden = false; $('trouble').textContent = 'That’s a saved project, not a scan. To open it, press Open another scan or project.'; return; }
-  const got = await Promise.all(mains.map(async (f) => ({ name: f.name, file: f, bytes: await load(f), beside: await Promise.all(beside.map(async (b) => [b.name, await load(b), b])) })));
+  let got;
+  try {
+    got = await Promise.all(mains.map(async (f) => ({ name: f.name, file: f, bytes: /\.stl$/i.test(f.name) && f.size > 1e8 ? null : await load(f), beside: await Promise.all(beside.map(async (b) => [b.name, await load(b), b])) })));
+  } catch {
+    if (!scan) { clear(mains[0].name); reveal(); }
+    fail(mains.some((f) => f.size > 1e9) ? 'This browser couldn’t read a file that big. Reduce the number of triangles in your scanning program, or save it as a binary STL, which we can read a piece at a time.' : 'We couldn’t read that file. If it was moved or changed just now, choose it again.');
+    return;
+  }
   if (more && scan) open($('name').textContent, got, true, scan.scans.map((_, i) => i));
   else open(mains[0].name, got);
 };

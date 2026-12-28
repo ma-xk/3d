@@ -119,6 +119,7 @@ function blend(files, scans, laid, tell) {
   const rgb = one.rgb && Uint8Array.from({ length: 3 * one.f.length }, (_, i) => one.rgb[3 * one.f[(i / 3) | 0] + (i % 3)]);
   const notes = [`Joined ${used.length} scans into one. Where they overlap, they agree to within about ${laid.typical.toPrecision(2)} mm.`];
   if (laid.tables) notes.push(laid.tables === 1 ? 'Took the table or floor off one of the scans before matching them.' : `Took the table or floor off ${laid.tables} of the scans before matching them.`);
+  for (const i of used) if (files[i].lightened) notes.push(`${files[i].name}: ${files[i].lightened}`);
   for (const i of used) if (laid.hand[i]) notes.push(laid.hand[i] === 'fitted' ? `Lined up ${files[i].name} from the points you matched, then fitted it closely.` : `Put ${files[i].name} just where the points you matched say. The scans don’t share enough surface there to fit it more closely.`);
   return { v: one.v, f: one.f, unit: 'mm', told: !loose, soup: false, kind: 'scan', paint: rgb ? { rgb, uv: null, image: null, images: [] } : null, notes, stack: pile(put, used.map(tint)), placed, typical: laid.typical, laid: { ...laid, moves } };
 }

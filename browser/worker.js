@@ -2,10 +2,11 @@
 import { clean, guess, inspect, prepare } from './engine/clean.js';
 import { findFloor, turnUp } from './engine/cut.js';
 import { bounds, containers, firstFaces, measure, shellVolumes, shells } from './engine/mesh.js';
-import { ReadError, UNITS, read } from './engine/read.js';
+import { ReadError, TOO_BIG, UNITS, read } from './engine/read.js';
 import { partTwins, shareCorners } from './engine/repair.js';
 import { beside, byHand, combine } from './engine/combine.js';
 import { compare } from './engine/compare.js';
+import { hugeSTL, lighter, lightened } from './engine/huge.js';
 import { pack, unpack as openProject } from './engine/project.js';
 import { bands, thickness } from './engine/thick.js';
 import { MeshoptSimplifier } from './vendor/meshopt_simplifier.js';
@@ -49,9 +50,9 @@ async function unpack(name, bytes) {
 
 const buffers = (s) => (s ? [s.v.buffer, s.f.buffer, s.rgb.buffer, ...(s.uv ? [s.uv.buffer] : [])] : []);
 
-async function simplify(v, f, target) {
+async function simplify(v, f, target, flags) {
   await MeshoptSimplifier.ready;
-  return MeshoptSimplifier.simplify(f, Float32Array.from(v), 3, 3 * target, 1)[0];
+  return MeshoptSimplifier.simplify(f, Float32Array.from(v), 3, 3 * target, 1, flags)[0];
 }
 
 /** Puts the triangles we made up after the ones that came from the scan. */
@@ -97,6 +98,7 @@ function pieces(v, f, was) {
 
 const show = (mesh, m, extra = {}) => ({ v: Float32Array.from(mesh.v), f: Uint32Array.from(mesh.f), made: mesh.f.length / 3, rims: m.rims, low: m.low, size: m.size, ...extra });
 const light = ({ rims, ...m }) => m;
+const reducedSTL = (s) => Boolean(s.full && s.kind === 'stl'); // a project keeps the reduced one, since the full one can be too big to save
 /** The scans as they were matched, each in a color of its own. */
 function matched(unit, up, scale) {
   const { v, f, rgb } = file.stack;
@@ -114,7 +116,7 @@ function present(job, trouble = '', project = null) {
   const real = prepare(file, 'mm'); // as the file has it, whatever the unit turns out to be
   file.floor = findFloor(real.v, real.f, m.rims.map((x) => x / UNITS[unit]));
   const picture = file.stack ? matched(unit) : show(mesh, m, file.paint ? { skin: skin(mesh.v, mesh.f, repaint(mesh, file.paint, mesh)) } : {});
-  postMessage({ job, opened: { size: file.size, unit, told: file.told ?? Boolean(file.unit), notes: file.notes, trouble: trouble || file.trouble || '', ids: scans.map((s) => s.id), project, scans: file.placed || [{ name: file.name, used: true, sure: true }], before: light(m), ground: Boolean(file.floor?.sure), picture, images: file.paint && file.paint.images.map(({ bytes, type }) => ({ bytes, type })) } }, [picture.v.buffer, picture.f.buffer, ...buffers(picture.skin)]);
+  postMessage({ job, opened: { size: file.size, unit, told: file.told ?? Boolean(file.unit), notes: file.notes, trouble: trouble || file.trouble || '', ids: scans.map((s) => s.id), light: scans.map(reducedSTL), project, scans: file.placed || [{ name: file.name, used: true, sure: true }], before: light(m), ground: Boolean(file.floor?.sure), picture, images: file.paint && file.paint.images.map(({ bytes, type }) => ({ bytes, type })) } }, [picture.v.buffer, picture.f.buffer, ...buffers(picture.skin)]);
 }
 
 onmessage = async ({ data }) => {
@@ -138,12 +140,15 @@ onmessage = async ({ data }) => {
       }
       try {
         for (const one of files) {
-          const [name, bytes, more] = /\.zip$/i.test(one.name) ? await unpack(one.name, one.bytes) : [one.name, one.bytes, one.beside];
-          const got = { ...(await read(name, bytes, more, (x) => postMessage({ job, progress: 'Joining the dots', done: 0.03 + 0.4 * x }))), name: one.name.replace(/\.\w+$/, ''), id: one.id };
+          const [name, bytes, more] = /\.zip$/i.test(one.name) ? await unpack(one.name, one.bytes) : [one.name, one.bytes || one.file, one.beside];
+          const huge = /\.stl$/i.test(name) && await hugeSTL(bytes, (x) => postMessage({ job, progress: 'Reading a very big file', done: 0.02 + 0.2 * x }));
+          let got = { ...(huge || await read(name, bytes instanceof Blob ? new Uint8Array(await bytes.arrayBuffer()) : bytes, more, (x) => postMessage({ job, progress: 'Joining the dots', done: 0.03 + 0.4 * x }))), name: one.name.replace(/\.\w+$/, ''), id: one.id };
           if (got.paint) {
             postMessage({ job, progress: 'Reading the colors', done: 0.03 });
             try { await develop(got.paint); } catch { got.paint = null; got.notes.push('The scan’s picture couldn’t be opened, so its colors are left out.'); }
           }
+          got = await lighter(got, simplify, (x) => postMessage({ job, progress: 'Reducing a very big scan', done: 0.22 + 0.2 * x }));
+          if (one.full) got = { ...got, full: one.full, lightened: lightened(one.full, got.f.length / 3) }; // it was reduced before it was saved
           next.push(got);
         }
         file = next.length > 1 ? { ...combine(next, (progress, done) => postMessage({ job, progress, done }), laid), name: next[0].name } : next[0];
@@ -179,7 +184,13 @@ onmessage = async ({ data }) => {
     }
     if (data.pack) { // the scans as they were opened, in the order they are in here
       const by = new Map(data.pack.files.map((x) => [x.id, x]));
-      const bytes = await pack({ ...data.pack, scans: scans.map((s) => by.get(s.id)), laid: scans.length > 1 ? file.laid : null });
+      let bytes;
+      try {
+        bytes = await pack({ ...data.pack, scans: scans.map((s) => (reducedSTL(s) ? { name: s.name + '.stl', bytes: writeSTL(s.v, s.f), beside: [], full: s.full } : by.get(s.id))), laid: scans.length > 1 ? file.laid : null });
+      } catch (e) {
+        postMessage({ job, unpacked: 'This is too big to save as a project in this browser. Download the repaired model instead, or save a smaller scan.' });
+        return;
+      }
       postMessage({ job, packed: bytes }, [bytes.buffer]);
       return;
     }
@@ -255,6 +266,7 @@ onmessage = async ({ data }) => {
     postMessage({ job, cleaned: { ...r, before: light(r.before), after: light(r.after), mesh: undefined, look: undefined, colored: Boolean(r.look), scan: undefined, traced: undefined, pictures: [one, two], pieces: parts.pieces, painted: !reduced } }, [one.v.buffer, one.f.buffer, two.v.buffer, two.f.buffer, two.of.buffer, r.bytes.buffer, ...buffers(one.skin), ...buffers(two.skin)]);
   } catch (e) {
     if (e instanceof ReadError) postMessage({ job, error: e.message });
+    else if (e instanceof RangeError && /alloc|memory/i.test(e.message)) postMessage({ job, error: TOO_BIG });
     else postMessage({ job, error: `Something went wrong: ${e.message}`, unexpected: e.stack });
   }
 };

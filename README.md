@@ -48,6 +48,9 @@ broken pieces across a gap, and carries sharp edges across a hole. Trimming ragg
 type, taking out even ripples and tidying needle-thin triangles are there to turn on. Say which kind of scanner it was
 (photos, structured light, laser or lidar) and the ones that usually help are set. It can miss ripples that are weaker than
 the scan's own roughness, and gaps between broken pieces wider than 4% of the model's length stay open.
+Scans over 3 million triangles are reduced to about a million before the repair, and the page says so and how far the surface
+moved. A big binary STL is read from the disk a piece at a time, so a 1 GB file doesn't have to fit in memory. A project
+saved from one holds the reduced scan. Other kinds of file are still read whole, so very big ones can run out of memory.
 Reducing triangles uses [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), in
 `browser/vendor/`.
 

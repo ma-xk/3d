@@ -683,6 +683,7 @@ async function repair(file, options, tell, simplify) {
   for (const c of checks) if (!c.ok && c.text.startsWith('It is the s')) left.push(`The size changed from ${wanted.map(mm).join(' × ')} mm to ${after.size.map(mm).join(' × ')} mm.`);
   if (rough) left.push('We couldn’t smooth this one without making the surface cut through itself, so it isn’t smoothed.');
   left.push(...notes);
+  if (file.lightened) left.push(file.lightened);
   let room = null; // how it goes on their printer
   if (o.plate?.every((x) => x > 0)) {
     room = fits(after.size, o.plate);

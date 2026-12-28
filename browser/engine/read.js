@@ -14,6 +14,7 @@ export const UNIT_NAMES = { mm: 'millimeters', cm: 'centimeters', m: 'meters', i
 const UNITS_3MF = { millimeter: 'mm', centimeter: 'cm', meter: 'm', inch: 'in', foot: 'ft', micron: 'um' };
 
 export class ReadError extends Error {}
+export const TOO_BIG = 'This file needs more memory than this browser can give it. Reduce the number of triangles in your scanning program, or save it as a binary STL, which we can read a piece at a time.';
 const text = (bytes) => new TextDecoder().decode(bytes);
 
 /** Returns { v, f, unit, soup, notes, paint }. unit is null when the file has none.
@@ -29,6 +30,7 @@ export async function read(name, bytes, beside = [], tell = () => {}) {
     out = await reader(bytes, beside, kind);
   } catch (e) {
     if (e instanceof ReadError) throw e;
+    if (e instanceof RangeError && bytes.length > 2e8) throw new ReadError(TOO_BIG);
     throw new ReadError(`This ${kind.toUpperCase()} file is damaged or incomplete.`);
   }
   const { dots, ...rest } = out;
