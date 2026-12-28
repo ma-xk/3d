@@ -7,7 +7,7 @@ import { distances, surface } from './field.js';
 import { fillHoles } from './fill.js';
 import { finder } from './hollow.js';
 import { loft } from './loft.js';
-import { Edges, bounds, dist, keepFaces, measure, next, shells } from './mesh.js';
+import { Edges, bounds, cross, dist, dot, keepFaces, len, measure, next, normal, shells } from './mesh.js';
 import { compact, dropBad, spread, untangle } from './repair.js';
 
 const marked = (f, yes) => Uint8Array.from({ length: f.length / 3 }, (_, t) => (yes[f[3 * t]] + yes[f[3 * t + 1]] + yes[f[3 * t + 2]] > 1 ? 1 : 0));
@@ -166,15 +166,60 @@ function lie(P) {
   return { c, ways: order.map((j) => [V[0][j], V[1][j], V[2][j]]), wide: order.map((j) => Math.sqrt(Math.max(0, A[j][j]))) };
 }
 
+/** Tells how far it is from a place on the surface to where a line comes out again. */
+const ray = (v, f) => ([x, y, z], [dx, dy, dz]) => {
+  let best = Infinity;
+  for (let t = 0; t < f.length; t += 3) {
+    const a = 3 * f[t], b = 3 * f[t + 1], c = 3 * f[t + 2];
+    const ax = v[a], ay = v[a + 1], az = v[a + 2];
+    const ex = v[b] - ax, ey = v[b + 1] - ay, ez = v[b + 2] - az, gx = v[c] - ax, gy = v[c + 1] - ay, gz = v[c + 2] - az;
+    const px = dy * gz - dz * gy, py = dz * gx - dx * gz, pz = dx * gy - dy * gx;
+    const det = ex * px + ey * py + ez * pz;
+    if (det >= 0) continue; // only where it comes out
+    const sx = x - ax, sy = y - ay, sz = z - az;
+    const u = (sx * px + sy * py + sz * pz) / det;
+    if (u < 0 || u > 1) continue;
+    const qx = sy * ez - sz * ey, qy = sz * ex - sx * ez, qz = sx * ey - sy * ex;
+    const w = (dx * qx + dy * qy + dz * qz) / det;
+    if (w < 0 || u + w > 1) continue;
+    const far = (gx * qx + gy * qy + gz * qz) / det;
+    if (far > 1e-6 && far < best) best = far;
+  }
+  return best === Infinity ? 0 : best;
+};
+
 /** Cuts a thin gap through the model, along the band of points that was marked. */
 export function partHere(v, f, yes) {
   const gone = marked(f, yes);
   const mine = keepFaces(f, (t) => gone[t]);
   if (mine.length < 30 || mine.length === f.length) return null;
-  const m = whole(v, f);
-  if (!m) return null;
-  const P = [...new Set(mine)].map((a) => [v[3 * a], v[3 * a + 1], v[3 * a + 2]]);
-  const { c, ways: [U, V, N], wide } = lie(P);
+  const body = whole(v, f);
+  if (!body) return null;
+  let P = [...new Set(mine)].map((a) => [v[3 * a], v[3 * a + 1], v[3 * a + 2]]);
+  const way = [0, 0, 0]; // which way the band faces, if it is only on one side
+  let all = 0;
+  for (let h = 0; h < mine.length; h += 3) { const n = normal(v, mine[h], mine[h + 1], mine[h + 2]); all += len(n); for (let k = 0; k < 3; k++) way[k] += n[k]; }
+  const one = len(way) > 0.5 * all;
+  let sheet = lie(P);
+  if (one) { // cut straight in from there, until it comes out on the other side
+    if (sheet.wide[1] > 0.8 * sheet.wide[0]) return null; // a patch, not a band
+    const m = way.map((x) => -x / len(way));
+    const [L] = sheet.ways;
+    const N = cross(L, m);
+    const l = len(N);
+    if (l < 0.5) return null;
+    const N1 = N.map((x) => x / l);
+    const c = sheet.c;
+    const inner = P.filter((p) => Math.abs(dot(p.map((x, k) => x - c[k]), N1)) < 0.5 * sheet.wide[1] + 1e-9);
+    const cast = ray(body.v, body.f);
+    const some = inner.length > 200 ? inner.filter((_, i) => i % Math.ceil(inner.length / 200) === 0) : inner;
+    const deep = some.map((p) => [p, cast(p, m)]).filter(([, d]) => d > 0);
+    if (deep.length < 0.5 * some.length) return null;
+    const usual = deep.map(([, d]) => d).sort((a, b) => a - b)[deep.length >> 1];
+    P = [...some, ...deep.filter(([, d]) => d < 2 * usual).map(([p, d]) => p.map((x, k) => x + d * m[k]))];
+    sheet = { c, ways: [L, cross(N1, L), N1], wide: [1, 1, 0] };
+  }
+  const { c, ways: [U, V, N], wide } = sheet;
   if (wide[2] > 0.6 * wide[1]) return null; // it doesn't lie along a join
   const long = Math.max(...bounds(v, f).size);
   const gap = Math.max(0.4, 0.004 * long);
@@ -189,7 +234,7 @@ export function partHere(v, f, yes) {
     for (let i = 0; i < H.length; i++) { const [a, b] = [H[i], H[(i + 1) % H.length]]; const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; out = Math.max(out, ((b[1] - a[1]) * (x - a[0]) - (b[0] - a[0]) * (y - a[1])) / l); }
     return Math.max(Math.abs(z) - gap / 2, out - room);
   };
-  const g = local(m, v, mine, room + gap, cell);
+  const g = local(body, Float64Array.from(P.flat()), Uint32Array.from(P.keys()), room + gap, cell);
   const [nx, ny] = g.dim;
   for (let i = 0; i < g.d.length; i++) g.d[i] = Math.max(g.d[i], -slab([g.from[0] + (i % nx) * g.cell, g.from[1] + (Math.floor(i / nx) % ny) * g.cell, g.from[2] + Math.floor(i / (nx * ny)) * g.cell]));
   const s = surface(g, 0);

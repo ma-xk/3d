@@ -52,13 +52,14 @@ function span(v, f, may, whole) {
     const [x, y, z] = cell(e.m);
     for (let p = -1; p < 2; p++) for (let q = -1; q < 2; q++) for (let r = -1; r < 2; r++) for (const j of cells.get(key(x + p, y + q, z + r)) || []) {
       const g = E[j];
-      const d = g.m.map((c, k) => c - e.m[k]);
-      const gap = Math.hypot(...d);
-      if (gap >= off || i === j) continue;
-      if (g.l === e.l && (whole || around(i, j) < 4 * gap + 3 * e.size)) continue;
+      if (i === j || (whole && g.l === e.l) || e.n[0] * g.n[0] + e.n[1] * g.n[1] + e.n[2] * g.n[2] < 0.3) continue;
+      const d = [g.m[0] - e.m[0], g.m[1] - e.m[1], g.m[2] - e.m[2]];
+      const gap = Math.hypot(d[0], d[1], d[2]);
+      if (gap >= off) continue;
+      if (g.l === e.l && around(i, j) < 4 * gap + 3 * e.size) continue;
       const look = gap < 0.2 * e.size ? 1 : (d[0] * e.o[0] + d[1] * e.o[1] + d[2] * e.o[2]) / gap;
       const back = gap < 0.2 * e.size ? 1 : -(d[0] * g.o[0] + d[1] * g.o[1] + d[2] * g.o[2]) / gap;
-      if (look < see || back < see || e.n[0] * g.n[0] + e.n[1] * g.n[1] + e.n[2] * g.n[2] < 0.3) continue;
+      if (look < see || back < see) continue;
       off = gap;
       best = j;
     }

@@ -62,8 +62,8 @@ export function distances(v, f, cell, { most = 9e6, pad = 2, folds = false, part
   for (let t = 0; t < f.length; t += 3) {
     const a = 3 * f[t], b = 3 * f[t + 1], c = 3 * f[t + 2];
     lay(v[a], v[a + 1], v[a + 2], v[b], v[b + 1], v[b + 2], v[c], v[c + 1], v[c + 2]);
-    const y0 = Math.ceil((Math.min(v[a + 1], v[b + 1], v[c + 1]) - from[1]) / cell), y1 = Math.floor((Math.max(v[a + 1], v[b + 1], v[c + 1]) - from[1]) / cell);
-    const z0 = Math.ceil((Math.min(v[a + 2], v[b + 2], v[c + 2]) - from[2]) / cell), z1 = Math.floor((Math.max(v[a + 2], v[b + 2], v[c + 2]) - from[2]) / cell);
+    const y0 = Math.max(0, Math.ceil((Math.min(v[a + 1], v[b + 1], v[c + 1]) - from[1]) / cell)), y1 = Math.min(ny - 1, Math.floor((Math.max(v[a + 1], v[b + 1], v[c + 1]) - from[1]) / cell));
+    const z0 = Math.max(0, Math.ceil((Math.min(v[a + 2], v[b + 2], v[c + 2]) - from[2]) / cell)), z1 = Math.min(nz - 1, Math.floor((Math.max(v[a + 2], v[b + 2], v[c + 2]) - from[2]) / cell));
     for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) {
       const [Y, Z] = [from[1] + y * cell, from[2] + z * cell];
       // Which side of an edge the row is on, worked out the same way for both triangles that share it.

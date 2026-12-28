@@ -124,7 +124,7 @@ export function split(v, f, near, ring, first) {
     area.push(l / 2);
     N.push(l ? m.map((x) => x / l) : [0, 0, 0]);
   }
-  const beside = tris.map((t) => { const s = new Set(); for (let k = 0; k < 3; k++) for (const o of near(f[3 * t + k])) { const i = band.get(o); if (i !== undefined) s.add(i); } return [...s]; });
+  const beside = tris.map((t) => { const s = []; for (let k = 0; k < 3; k++) for (const o of near(f[3 * t + k])) { const i = band.get(o); if (i !== undefined && !s.includes(i)) s.push(i); } return s; });
   for (let turn = 0; turn < 4; turn++) N = N.map((m, i) => { // evened out, but not across an edge
     const s = [0, 0, 0];
     for (const j of beside[i]) { const d = dot(m, N[j]); if (d > 0.82) { const w = area[j] * (d - 0.82); for (let k = 0; k < 3; k++) s[k] += w * N[j][k]; } }
@@ -154,11 +154,12 @@ export function split(v, f, near, ring, first) {
   // Then only the parts that stay level for a while count, and the turn is between them.
   const hops = Math.max(2, Math.round((0.12 * wide) / edge));
   const level = new Uint8Array(count);
+  const been = new Uint32Array(count);
   for (let i = 0; i < count; i++) {
-    let ring = [i];
-    const been = new Set(ring);
+    const mine = [i];
+    been[i] = i + 1;
     let ok = true;
-    for (let h = 0; ok && h < hops; h++) { const more = []; for (const a of ring) for (const b of beside[a]) if (!been.has(b)) { been.add(b); more.push(b); if (dot(N[i], N[b]) < 0.94) ok = false; } ring = more; }
+    for (let h = 0, q = 0; ok && h < hops; h++) for (const end = mine.length; ok && q < end; q++) for (const b of beside[mine[q]]) if (been[b] !== i + 1) { been[b] = i + 1; mine.push(b); if (dot(N[i], N[b]) < 0.94) { ok = false; break; } }
     level[i] = ok ? 1 : 0;
   }
   return draft(group(level));

@@ -85,12 +85,13 @@
       <details><summary>Can it open a point cloud?</summary><p>Yes. A point cloud is what a scanner records first: a lot of dots in space, with no surface between them. Open one as PLY, OBJ, XYZ, PTS, ASC, CSV or TXT, and Scanmender joins the dots into a surface, keeps their colors, and leaves holes where dots are missing, to be closed like any others. Walls thinner than about three times the space between dots can blur into one. It can’t open LAS or E57 files, so save those as PLY or XYZ first.</p></details>
       <details><summary>Can I combine two scans of the same object?</summary><p>Yes. Open them together, or open one and press “Add another scan of it”. Scanmender works out how they fit, whichever way each was lying, takes off the table if it finds one, and blends them into one model. It works best with two or three scans that each go all the way round. Single views from one side share less, so they can end up left out or in the wrong place. Perfectly round or even shapes can fit in more than one way, and it tells you when that happens.</p></details>
       <details><summary>What if two scans don’t line up?</summary><p>Press “Line up” next to the scan and click the same three or more spots on both, like a nose, an ear and a chipped edge. You don’t have to be exact. Scanmender starts from your points and fits the surfaces closely from there. If the scans hardly overlap, your points decide.</p></details>
-      <details><summary>Can I fix just one part of it?</summary><p>Yes. Press Select, then brush over a part or draw around it. You can smooth it, or delete it and have the gap closed. Undo brings it back.</p></details>
+      <details><summary>Can I fix just one part of it?</summary><p>Yes. Press Select, then brush over a part or draw around it. You can smooth it, delete it and have the gap closed, give a crumpled part a new surface, or split two things that grew together, like fingers. Undo brings it back.</p></details>
       <details><summary>How do I know what it changed?</summary><p>Press Compare. The model turns brown where it stands out from your scan and teal where it’s sunk in, with the distance in millimeters. Gray parts had no scan to compare with.</p></details>
-      <details><summary>Can it smooth out a bumpy scan?</summary><p>Yes, if you ask it to. Smoothing evens out small bumps, keeps sharp edges sharp, and tells you the furthest anything moved. It’s off until you turn it on.</p></details>
+      <details><summary>Can it smooth out a bumpy scan?</summary><p>Yes, if you ask it to. Smoothing evens out small bumps, keeps sharp edges sharp, and tells you the furthest anything moved. Pick “as much as each spot needs” and it works on the rough parts and leaves the clean ones. It’s off until you turn it on.</p></details>
+      <details><summary>Does it matter which scanner I used?</summary><p>Each kind leaves its own marks: photos leave bumps and stray bits, projected light can leave fine waves, and room scanners leave a fuzzy surface. Say what you used under Scanned with, and Scanmender sets what usually helps. You can change any of it.</p></details>
       <details><summary>My scan has the table in it. Can that go?</summary><p>Yes. Scanmender can find the floor or table, slice it off and close the cut with a flat base. You can also set the height yourself.</p></details>
       <details><summary>Can it bring back detail my scanner missed?</summary><p>No. It carries the curve around a hole on across the gap, so a hole in a rounded head comes out rounded. It can’t know there was a nose there.</p></details>
-      <details><summary>How big can a scan be?</summary><p>That depends on your device’s memory. On a desktop Mac, half of our test scans took under five seconds, and the biggest, with 2.8 million triangles, took about 40.</p></details>
+      <details><summary>How big can a scan be?</summary><p>That depends on your device’s memory. On a desktop Mac, half of our test scans took about six seconds or less, and the biggest, with 2.8 million triangles, took about a minute. Badly torn ones can take longer.</p></details>
       <details><summary>What if my file has no units?</summary><p>STL, OBJ, PLY and point cloud files don’t say. Scanmender makes its best guess, shows you the size in millimeters and lets you change it. If you know how long one part really is, measure that part, type its length, and the whole scan is resized to match.</p></details>
       <details><summary>Has it been tested on real scans?</summary><p>Yes, on 36 that other people made with phones, cameras and scanners. With every hole closed, 33 came out ready and three didn’t. We haven’t printed any of them yet. <a href="https://github.com/ma-xk/3d/blob/browser/browser/tests/real/RESULTS.md">See every result, failures included</a>.</p></details>
       <details><summary>Will it definitely print?</summary><p>No program can promise that. It can show you where walls are thin and whether it fits your printer, but supports are up to you and your slicer.</p></details>
@@ -137,12 +138,20 @@
         <p id="scandoubt" class="small" hidden></p>
         <button type="button" id="addscan" class="plain">Add another scan of it</button>
       </details>
+      <details id="scannerbox">
+        <summary>Scanned with <span id="scannedwith">not set</span></summary>
+        <label for="scanner">Scanner</label>
+        <select id="scanner"><option value="">anything</option><option value="photos">photos, put together by an app</option><option value="stripes">structured light</option><option value="laser">a handheld laser</option><option value="lidar">LiDAR, like a phone or tablet</option></select>
+        <p id="scannernote" class="small">Each kind of scanner leaves its own marks. Pick yours and we’ll set what usually helps.</p>
+      </details>
       <details id="holebox">
         <summary>Holes <span id="holecount"></span></summary>
         <label><input type="radio" name="holes" value="small" checked> Close small ones, up to <input type="number" id="span" value="10" min="0" step="any" aria-label="Largest hole to close, in millimeters"> mm</label>
         <label><input type="radio" name="holes" value="all"> Close every hole</label>
         <label><input type="radio" name="holes" value="none"> Leave them open</label>
         <label><input type="checkbox" id="round" checked> Follow the curve around them, or copy the other side if it matches</label>
+        <label><input type="checkbox" id="trim"> Cut ragged edges back to an even line first</label>
+        <label for="crack">Join cracks up to <input type="number" id="crack" value="0" min="0" step="any"> mm wide</label>
         <p id="holehelp" class="small" hidden>To change one, click it on the model or in this list.</p>
         <ul id="holes" class="list"></ul>
         <button type="button" id="more" class="link" hidden></button>
@@ -167,7 +176,8 @@
         <summary>Smoothing <span id="smoothness">off</span></summary>
         <p class="small">Evens out bumps and scanner noise, and keeps sharp edges sharp. Strong can soften fine detail.</p>
         <label for="smooth">How much</label>
-        <select id="smooth"><option value="">none</option><option value="light">light</option><option value="strong">strong</option></select>
+        <select id="smooth"><option value="">none</option><option value="auto">as much as each spot needs</option><option value="light">light</option><option value="strong">strong</option></select>
+        <label><input type="checkbox" id="ripples"> Take out ripples, if the scanner left even waves</label>
         <p id="smoothed" class="small" hidden></p>
       </details>
       <details id="wallbox">
@@ -194,6 +204,9 @@
       <details id="extras">
         <summary>More options</summary>
         <label><input type="checkbox" id="specks" checked> Remove loose specks</label>
+        <label><input type="checkbox" id="spikes" checked> Flatten spikes that shoot out of the surface</label>
+        <label><input type="checkbox" id="inner" checked> Take out parts hidden inside, and merge ones that run into each other</label>
+        <label><input type="checkbox" id="slim"> Tidy very thin triangles, for editing it somewhere else</label>
         <label><input type="checkbox" id="rebuild"> Rebuild the whole surface, for a scan that cuts through itself. Fine detail gets softer</label>
         <label id="colorbox" hidden><input type="checkbox" id="color" checked> Keep the scan’s colors</label>
         <label><input type="checkbox" id="bed"> Stand it at zero height</label>
@@ -224,7 +237,7 @@
     <label id="widebox" for="wide">Size <input type="range" id="wide" min="8" max="160" value="36"></label>
     <label id="deepbox" hidden><input type="checkbox" id="through"> Through to the back</label>
     <label><input type="checkbox" id="less"> Take away</label>
-    <p class="acts"><button type="button" id="evenout" class="main" disabled>Smooth it</button> <button type="button" id="takeout" class="plain" disabled>Delete it</button> <button type="button" id="unpick" class="link" disabled>Clear</button></p>
+    <p class="acts"><button type="button" id="evenout" class="main" disabled>Smooth<span> it</span></button> <button type="button" id="takeout" class="plain" disabled>Delete<span> it</span></button> <button type="button" id="remake" class="plain" title="Give this part a new surface. For places that are crumpled or cut through themselves" disabled>Rebuild<span> it</span></button> <button type="button" id="part" class="plain" title="Cut a thin gap straight in along the band you marked. For things that grew together, like fingers" disabled>Split<span> it</span></button> <button type="button" id="unpick" class="link" disabled>Clear</button></p>
   </form>
   <p id="tools" hidden><button id="measure" class="plain" aria-pressed="false">Measure</button> <button id="select" class="plain" aria-pressed="false">Select</button> <button id="walls" class="plain" aria-pressed="false">Wall thickness</button> <button id="heat" class="plain" aria-pressed="false">Compare</button> <button id="inside" class="plain" aria-pressed="false">See inside</button> <button id="tint" class="plain" aria-pressed="false" hidden>Color</button></p>
   <p id="key" hidden><span class="red">Open edges</span> <span class="blue" id="keynew">New surface</span> <span class="thin" id="keythin" hidden></span> <span class="nearly" id="keynearly" hidden></span> <span id="keyheat" hidden><i id="keylow"></i><b></b><i id="keyhigh"></i></span> <span class="noscan" id="keynone" hidden>No scan there</span> <span class="orange" id="keyin">Inside</span> <button id="home" class="link">Reset view</button></p>

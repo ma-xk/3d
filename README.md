@@ -25,14 +25,15 @@ undo any of it, and save a 3MF, an STL and a PDF report. Patches carry on the cu
 where the scan stood on something, which stays flat. Torn edges that face each other are joined, a second pass that
 doesn't line up is trimmed to the holes in the first, and a wide hole is copied from the other side if both sides match.
 A surface that still cuts through itself can be wrapped in a new one. Smoothing (off unless asked for) evens out bumps and keeps sharp
-edges, and the wall thickness view shows what is thinner than a limit you set. It can make thin walls thicker, and hollow
+edges; set to as much as each spot needs, it works on the rough parts and leaves the clean ones. The wall thickness view shows what is thinner than a limit you set. It can make thin walls thicker, and hollow
 a closed model out to an even wall with drain holes; See inside cuts the picture open to check. It reads GLB as well,
 or a ZIP with a scan in it, and it has no slice test. It opens point clouds too (a PLY or OBJ with no triangles, or XYZ, PTS,
 ASC, CSV or TXT; not LAS or E57): it joins the dots into a surface, keeps their colors, and leaves holes where dots are
 missing. Walls thinner than about three times the space between dots can blur into one. A scan's own colors, whether a picture or a color for each point, are
 kept in the 3MF (as the 3MF materials extension has it) or in an OBJ with a color for each point, and new surface takes
 its color from around it. Compare paints the model by how far it is from the scan, and Select picks a part with a brush or
-a lasso to smooth or delete. Several scans of the same object, opened together, are fitted to each other whichever way each
+a lasso to smooth, delete, rebuild (a new surface for a crumpled part) or split (a thin gap between things that grew
+together). Several scans of the same object, opened together, are fitted to each other whichever way each
 one lay, and blended into one; it leaves out a scan that doesn't fit and says when more than one position would do. Smooth
 curved things, like pieces of a pot, can slide along each other and still seem to fit, so there it searches along the slide
 for the place where the finest marks agree, and says it isn't sure if no place stands out.
@@ -42,6 +43,11 @@ pointed out and can be filled in or given drain holes. Say whether the printer u
 and drain settings start from common values for it; give the size of its bed and it says whether the model fits, and offers
 to shrink it if not. The printer is remembered on the device. Save project puts the scans and every choice in one
 `.scanmender` file on the device (a ZIP inside), and opening that file carries on where it left off.
+By itself it also takes out spikes, stray dots and parts hidden inside, moves a ghosted second pass back into place, joins
+broken pieces across a gap, and carries sharp edges across a hole. Trimming ragged edges, joining cracks up to a width you
+type, taking out even ripples and tidying needle-thin triangles are there to turn on. Say which kind of scanner it was
+(photos, structured light, laser or lidar) and the ones that usually help are set. It can miss ripples that are weaker than
+the scan's own roughness, and gaps between broken pieces wider than 4% of the model's length stay open.
 Reducing triangles uses [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), in
 `browser/vendor/`.
 

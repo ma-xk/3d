@@ -258,6 +258,7 @@ export function joinDots({ v, n = null, rgb = null }, { most = 3.2e7, tell = () 
   // The average, on a grid.
   const cell = Math.max(usual, long / 900, Math.cbrt(box.size.reduce((s, x) => s * (x + 0.03 * long), 1) / most));
   const reach = Float64Array.from(gap, (g) => (g > 5 * usual ? 0 : REACH * Math.max(cell, Math.min(3 * usual, g)))); // a dot far from all others is a stray
+  for (const r of reach) if (!r) lost++;
   const pad = Math.ceil((REACH * 3 * Math.max(usual, cell)) / cell) + 2;
   const from = box.lo.map((x) => x - pad * cell);
   const dim = box.size.map((s) => Math.ceil(s / cell) + 2 * pad + 1);

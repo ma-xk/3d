@@ -440,7 +440,7 @@ async function repair(file, options, tell, simplify) {
       wanted = bounds(v, f).size;
       grew = true;
       step(again ? 'Rebuilt part' : 'Split', again ? `Gave the part you selected a new surface. Details smaller than about ${mm(r.cell)} mm are gone there, and the rest is as it was.` : `Cut a ${mm(r.gap)} mm gap where you marked it, and closed both sides.${r.pieces > 1 ? ` That makes ${many(r.pieces, 'piece')}.` : ''}`);
-    } else missed = again ? 'We couldn’t rebuild a part you selected. Try selecting a little more around it, or rebuild the whole surface under More options.' : 'We couldn’t split it where you marked it. Brush a narrow band along the join, all the way around it.';
+    } else missed = again ? 'We couldn’t rebuild a part you selected. Try selecting a little more around it, or rebuild the whole surface under More options.' : 'We couldn’t split it where you marked it. Brush a narrow band along the join. One side is enough.';
   }
   let sunk = 0; // solids inside others
   let fused = 0; // and ones that ran into each other
@@ -521,7 +521,7 @@ async function repair(file, options, tell, simplify) {
       const size = bounds(v, f).size; // tips and corners get a little shorter, and that's meant
       const less = size.some((x, k) => Math.abs(x - was[k]) > Math.max(0.005 * was[k], 0.05));
       if (less) { grew = true; wanted = wanted.map((x, k) => x + size[k] - was[k]); }
-      step('Smoothing', `${auto ? `${noisy > 0.01 ? `Found noise on ${Math.round(100 * noisy)}% of the surface, evened it out` : 'Found hardly any noise, so changed very little'}, and left clean detail alone.` : 'Evened out the surface and kept its edges.'} Half of it moved less than ${mm(done.typical)} mm, and nothing moved more than ${mm(done.most)} mm.${less ? ` It’s now ${size.map(mm).join(' × ')} mm, not ${was.map(mm).join(' × ')} mm.` : ''}`);
+      step('Smoothing', `${auto ? `${noisy > 0.01 ? `Found noise on ${Math.round(100 * noisy)}% of the surface, evened it out` : 'Found hardly any noise, so changed very little'}, and left clean detail alone.` : 'Evened out the surface and kept its edges.'} Half of it moved less than ${mm(Math.max(0.001, done.typical))} mm, and nothing moved more than ${mm(done.most)} mm.${less ? ` It’s now ${size.map(mm).join(' × ')} mm, not ${was.map(mm).join(' × ')} mm.` : ''}`);
     } else {
       rough = !done;
       step('Smoothing', done ? 'It was already smooth.' : 'Left as it was, because smoothing would have made the surface cut through itself.', false);

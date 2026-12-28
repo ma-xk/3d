@@ -52,7 +52,7 @@ export async function unpack(bytes) {
     for (const p of list(about.parts)) {
       const raw = await get(p.path);
       const spots = new Float64Array(raw.slice().buffer);
-      if (!['smooth', 'delete'].includes(p.kind) || spots.length % 9 || !spots.every(Number.isFinite)) throw new Error('bad part');
+      if (!['smooth', 'delete', 'rebuild', 'part'].includes(p.kind) || spots.length % 9 || !spots.every(Number.isFinite)) throw new Error('bad part');
       parts.push({ kind: p.kind, spots, loose: Boolean(p.loose) });
     }
     const l = about.laid;

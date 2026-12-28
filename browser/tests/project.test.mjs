@@ -32,6 +32,14 @@ test('one scan with nothing chosen is fine too', async () => {
   assert.deepEqual(p.parts, []);
 });
 
+test('parts that were rebuilt or split come back too', async () => {
+  const parts = ['smooth', 'delete', 'rebuild', 'part'].map((kind) => ({ kind, spots: Float64Array.from({ length: 9 }, (_, i) => i / 3), loose: false }));
+  const choices = { scanner: 'stripes', crack: '0.5', trim: true, ripples: true, inner: false };
+  const p = await unpack(await pack({ ...whole, parts, choices }));
+  assert.deepEqual(p.parts, parts);
+  assert.deepEqual(p.choices, choices);
+});
+
 test('files that aren’t projects are refused in plain words', async () => {
   await assert.rejects(unpack(bytes('hello there, this is not a zip file at all')), /damaged, or Scanmender didn’t make it/);
   await assert.rejects(unpack(await zip([['a.txt', bytes('x')]])), /didn’t make it/);

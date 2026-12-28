@@ -56,7 +56,7 @@ function start() {
 function open(name, files, now = true, keep = null) {
   start();
   if (name === VASE) document.querySelector('[name=holes][value=all]').checked = true; // show the whole job
-  else if (vase) { $('choices').reset(); remembered(); }
+  else if (vase) { $('choices').reset(); kit(); remembered(); }
   vase = name === VASE;
   job++;
   clear(name);
@@ -276,8 +276,23 @@ function sizes(size) {
 }
 
 // Undo keeps every set of choices. The repair always starts from the scan, so going back is exact.
-const RULES = ['unit', 'span', 'target', 'down', 'cut', 'smooth', 'thickto', 'wall', 'drains', 'drainwide', 'pockets', 'process', 'roomx', 'roomy', 'roomz'];
-const TICKS = ['specks', 'bed', 'fewer', 'round', 'thicken', 'hollow', 'rebuild', 'color'];
+const RULES = ['unit', 'span', 'target', 'down', 'cut', 'smooth', 'scanner', 'crack', 'thickto', 'wall', 'drains', 'drainwide', 'pockets', 'process', 'roomx', 'roomy', 'roomz'];
+const TICKS = ['specks', 'bed', 'fewer', 'round', 'thicken', 'hollow', 'rebuild', 'color', 'spikes', 'inner', 'slim', 'trim', 'ripples'];
+// Where to start for each kind of scanner, going by what they usually get wrong.
+const SCANNERS = {
+  '': { name: 'not set', smooth: '', ripples: false, trim: false, slim: false, crack: 0 },
+  photos: { name: 'photos', smooth: 'auto', ripples: false, trim: true, slim: true, crack: 0, why: 'Photos leave lumpy noise, torn edges and very uneven triangles.' },
+  stripes: { name: 'structured light', smooth: 'light', ripples: true, trim: true, slim: false, crack: 0, why: 'Projected patterns can leave fine, even waves, and ragged edges where the light didn’t reach.' },
+  laser: { name: 'laser', smooth: 'auto', ripples: false, trim: true, slim: false, crack: 0.05, why: 'Passes of a laser leave thin seams, and noise that is worse in some places.' },
+  lidar: { name: 'LiDAR', smooth: 'strong', ripples: false, trim: true, slim: true, crack: 1, why: 'LiDAR is noisy and coarse, so it needs the most smoothing.' },
+};
+const ANY = $('scannernote').textContent;
+/** Says what the kind of scanner stands for. */
+function kit() {
+  const s = SCANNERS[$('scanner').value];
+  $('scannedwith').textContent = s.name;
+  $('scannernote').textContent = s.why ? `${s.why} So we set smoothing to ${s.smooth === 'auto' ? 'as much as each spot needs' : s.smooth}${s.ripples ? ', look for ripples' : ''}${s.crack ? `, join cracks up to ${s.crack} mm` : ''}${s.slim ? ', tidy thin triangles' : ''} and trim ragged edges. That’s only a place to start. You can change any of it below.` : ANY;
+}
 function look() {
   return { rule: document.querySelector('[name=holes]:checked').value, picks, drops, edits, floor, scale, note: $('floornote').hidden ? '' : $('floornote').textContent, ...Object.fromEntries([...RULES.map((id) => [id, $(id).value]), ...TICKS.map((id) => [id, $(id).checked])]) };
 }
@@ -288,6 +303,7 @@ function put(s) {
   for (const id of RULES) $(id).value = s[id];
   for (const id of TICKS) $(id).checked = s[id];
   ({ picks, drops, edits, floor, scale } = s);
+  kit();
   suited();
   $('floornote').hidden = !s.note;
   $('floornote').textContent = s.note;
@@ -371,6 +387,12 @@ function run() {
     edits: edits.map((i) => parts[i]),
     round: $('round').checked,
     smooth: $('smooth').value,
+    ripples: $('ripples').checked,
+    trim: $('trim').checked,
+    weld: Math.max(0.001, +$('crack').value || 0),
+    spikes: $('spikes').checked,
+    inner: $('inner').checked,
+    thin: $('slim').checked,
     rebuild: $('rebuild').checked,
     color: $('color').checked,
     thicken: $('thicken').checked ? Math.max(0.1, +$('thickto').value || 0) : 0,
@@ -428,10 +450,10 @@ function cleaned(r) {
   holes();
   loose();
   $('tools').hidden = false;
-  $('smoothness').textContent = $('smooth').value || 'off';
-  const even = $('smooth').value && r.steps.find((s) => s.title === 'Smoothing');
-  $('smoothed').hidden = !even;
-  $('smoothed').textContent = even ? even.text : '';
+  $('smoothness').textContent = [{ auto: 'automatic' }[$('smooth').value] || $('smooth').value, $('ripples').checked && 'ripples'].filter(Boolean).join(', ') || 'off';
+  const even = r.steps.filter((s) => s.title === 'Smoothing' || s.title === 'Ripples');
+  $('smoothed').hidden = !even.length;
+  $('smoothed').textContent = even.map((s) => s.text).join(' ');
   const walls = r.steps.filter((s) => s.title === 'Thin walls' || s.title === 'Hollow');
   $('walled').textContent = [$('thicken').checked && 'thickened', $('hollow').checked && (walls.some((s) => s.title === 'Hollow' && s.changed) ? 'hollow' : 'solid')].filter(Boolean).join(', ') || 'as they are';
   $('wallnote').hidden = !walls.length;
@@ -691,7 +713,7 @@ function pen(kind) {
 let chosen = 0;
 viewer.onpick = (count) => {
   chosen = count;
-  for (const id of ['evenout', 'takeout', 'unpick']) $(id).disabled = !count;
+  for (const id of ['evenout', 'takeout', 'remake', 'part', 'unpick']) $(id).disabled = !count;
   if (picking) stretch();
 };
 viewer.onpen = (at, path) => {
@@ -1027,6 +1049,8 @@ $('less').onchange = () => { viewer.less = $('less').checked; };
 $('through').onchange = () => { viewer.deep = $('through').checked; };
 $('evenout').onclick = () => act('smooth');
 $('takeout').onclick = () => act('delete');
+$('remake').onclick = () => act('rebuild');
+$('part').onclick = () => act('part');
 $('unpick').onclick = () => viewer.choose(null);
 $('tint').onclick = () => tint(!viewer.color);
 $('inside').onclick = () => slit(!open_);
@@ -1043,6 +1067,8 @@ $('choices').onchange = (e) => {
     return;
   }
   if (e.target.id === 'process') suit();
+  if (e.target.id === 'scanner') { const s = SCANNERS[$('scanner').value]; $('smooth').value = s.smooth; $('crack').value = s.crack; for (const id of ['ripples', 'trim', 'slim']) $(id).checked = s[id]; }
+  kit();
   if (['process', 'roomx', 'roomy', 'roomz'].includes(e.target.id)) { suited(); remember(); }
   if (e.target.id === 'slide') sliding();
   sizes();
