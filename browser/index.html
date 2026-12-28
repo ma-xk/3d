@@ -76,12 +76,14 @@
       <details><summary>Is my scan uploaded anywhere?</summary><p>No. The work happens on your device, and the page is blocked from sending anything out. Once it has loaded you can turn off your internet and it still works.</p></details>
       <details><summary>Can I choose which holes to close?</summary><p>Yes. Click a hole on the model to close it or leave it open, and undo it if you change your mind. You can click loose pieces to remove them too. A surface you leave open has no thickness there, so it may not print the way you expect.</p></details>
       <details><summary>Can I check a measurement before I print?</summary><p>Yes. Press Measure, then click two points on the model. It shows the straight distance between them in millimeters.</p></details>
+      <details><summary>Will thin parts print?</summary><p>Press Wall thickness and the parts thinner than 1 mm turn purple. You can change the limit to suit your printer, and point at any spot to see how thick it is there. Making a thin wall thicker is still up to you.</p></details>
+      <details><summary>Can it smooth out a bumpy scan?</summary><p>Yes, if you ask it to. Smoothing evens out small bumps, keeps sharp edges sharp, and tells you the furthest anything moved. It’s off until you turn it on.</p></details>
       <details><summary>My scan has the table in it. Can that go?</summary><p>Yes. Scanmender can find the floor or table, slice it off and close the cut with a flat base. You can also set the height yourself.</p></details>
-      <details><summary>Can it bring back detail my scanner missed?</summary><p>No. It stretches a smooth surface across each gap, a bit like a soap film. It can’t know there was a nose there.</p></details>
+      <details><summary>Can it bring back detail my scanner missed?</summary><p>No. It carries the curve around a hole on across the gap, so a hole in a rounded head comes out rounded. It can’t know there was a nose there.</p></details>
       <details><summary>How big can a scan be?</summary><p>That depends on your device’s memory. On a desktop Mac, half of our test scans took under five seconds, and the biggest, with 2.8 million triangles, took about 40.</p></details>
       <details><summary>What if my file has no units?</summary><p>STL, OBJ and PLY files don’t say. Scanmender makes its best guess, shows you the size in millimeters and lets you change it. If you know how long one part really is, measure that part, type its length, and the whole scan is resized to match.</p></details>
       <details><summary>Has it been tested on real scans?</summary><p>Yes, on 36 that other people made with phones, cameras and scanners. With every hole closed, 33 came out ready and three didn’t. We haven’t printed any of them yet. <a href="https://github.com/ma-xk/3d/blob/browser/browser/tests/real/RESULTS.md">See every result, failures included</a>.</p></details>
-      <details><summary>Will it definitely print?</summary><p>No program can promise that. Thin walls, supports and whether it fits your printer are still up to you and your slicer.</p></details>
+      <details><summary>Will it definitely print?</summary><p>No program can promise that. It can show you where walls are thin, but supports and whether it fits your printer are up to you and your slicer.</p></details>
       <details><summary>Does it keep color or texture?</summary><p>No, only the shape.</p></details>
     </div>
   </section>
@@ -118,6 +120,7 @@
         <label><input type="radio" name="holes" value="small" checked> Close small ones, up to <input type="number" id="span" value="10" min="0" step="any" aria-label="Largest hole to close, in millimeters"> mm</label>
         <label><input type="radio" name="holes" value="all"> Close every hole</label>
         <label><input type="radio" name="holes" value="none"> Leave them open</label>
+        <label><input type="checkbox" id="round" checked> Follow the curve around them</label>
         <p id="holehelp" class="small" hidden>To change one, click it on the model or in this list.</p>
         <ul id="holes" class="list"></ul>
         <button type="button" id="more" class="link" hidden></button>
@@ -137,6 +140,13 @@
         <select id="down"><option value="">the bottom, as scanned</option><option value="0,0,-1">the top</option><option value="0,1,0">the front</option><option value="0,-1,0">the back</option><option value="1,0,0">the left</option><option value="-1,0,0">the right</option><option value="floor" hidden>the floor we found</option></select>
         <label for="cut">Cut off the bottom <input type="number" id="cut" value="0" min="0" step="any"> mm</label>
         <input type="range" id="slide" min="0" max="900" value="0" aria-label="How much to cut off the bottom">
+      </details>
+      <details id="smoothbox">
+        <summary>Smoothing <span id="smoothness">off</span></summary>
+        <p class="small">Evens out bumps and scanner noise, and keeps sharp edges sharp. Strong can soften fine detail.</p>
+        <label for="smooth">How much</label>
+        <select id="smooth"><option value="">none</option><option value="light">light</option><option value="strong">strong</option></select>
+        <p id="smoothed" class="small" hidden></p>
       </details>
       <details id="extras">
         <summary>More options</summary>
@@ -160,8 +170,9 @@
     <button type="button" id="known" class="link">Know its real length?</button>
     <p id="truth" hidden><label for="true">It’s really</label> <input type="number" id="true" min="0" step="any" inputmode="decimal"> <select id="trueunit" aria-label="Unit"><option>mm</option><option>cm</option><option>in</option><option>ft</option><option>m</option></select> <button class="main">Resize</button></p>
   </form>
-  <button id="measure" class="plain" aria-pressed="false" hidden>Measure</button>
-  <p id="key" hidden><span class="red">Open edges</span> <span class="blue">New surface</span> <span class="orange">Inside</span> <button id="home" class="link">Reset view</button></p>
+  <form id="limit" hidden><label for="least">Thin means under</label> <input type="number" id="least" value="1" min="0.05" step="any" inputmode="decimal"> mm</form>
+  <p id="tools" hidden><button id="measure" class="plain" aria-pressed="false">Measure</button> <button id="walls" class="plain" aria-pressed="false">Wall thickness</button></p>
+  <p id="key" hidden><span class="red">Open edges</span> <span class="blue" id="keynew">New surface</span> <span class="thin" id="keythin" hidden></span> <span class="nearly" id="keynearly" hidden></span> <span class="orange">Inside</span> <button id="home" class="link">Reset view</button></p>
 </section>
 </main>
 <input type="file" id="file" accept=".stl,.obj,.ply,.glb,.3mf" hidden>
@@ -171,7 +182,7 @@
     <p>We read the finished file back and measured it.</p>
     <ul id="checks"></ul>
     <h3>What no program can tell you</h3>
-    <p>Whether thin parts are thick enough to print, where it needs supports, whether it fits your printer, and how close the scan is to the real thing.</p>
+    <p>Whether your printer can manage the thin parts, where it needs supports, whether it fits your printer, and how close the scan is to the real thing. Press Wall thickness to see where it’s thin.</p>
   </div>
   <div><h2>What we changed</h2><dl id="steps"></dl><ul id="notes"></ul></div>
   <div><h2>Before and after</h2><table id="table"></table></div>

@@ -16,6 +16,10 @@ until someone chooses to close it.
   right. What it showed was then fixed, so its score in the table is no longer a blind one.
 - **Not all of these were hard.** Many arrived closed, because scanning programs often close things themselves.
 - **"Lost" includes the loose bits** that the page removes on purpose. That's why the worst figure can be large while the 99% figure is zero.
+- **Are rounded patches closer to the truth?** `punch.mjs` cuts 217 holes in the smaller scans where the surface is known and closes each one both
+  ways. The usual error is about half that of a flat patch at every size, from 4% to 35% of the scan's length. They were closer in 163 of the 186
+  that were rounded, and worse in the rest, mostly small holes beside a sharp edge or in something flat.
+- **Smoothing** is off here. With it on strong, the same 33 are ready.
 - **Outside check:** lib3mf opened every file that was called ready, and manifold3d found each one solid and cut it into 40 layers. Neither looks for
   surfaces that cut through each other, and neither is a slicer. Nothing here has been printed.
 - **Scale:** most of these files give no true size. Read as they are, a doll comes out a kilometer tall. The page asks people to check.

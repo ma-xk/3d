@@ -4,7 +4,7 @@
 @font-face { font-family: "DM Sans"; src: url(art/dm-sans-bold.woff2) format("woff2"); font-weight: 700; font-display: swap; }
 :root {
   --ink: #201d1a; --quiet: #625b54; --line: #d6cdc0; --paper: #f5f0e8; --stage: #e9e2d6;
-  --orange: #f47c32; --rust: #a34208; --blue: #3268f5; --red: #c4123a; --green: #14713c; --edge: clamp(18px, 5vw, 76px);
+  --orange: #f47c32; --rust: #a34208; --blue: #3268f5; --red: #c4123a; --thin: #990d6b; --nearly: #f5c740; --green: #14713c; --edge: clamp(18px, 5vw, 76px);
   color-scheme: light;
 }
 * { box-sizing: border-box; margin: 0; }
@@ -63,7 +63,7 @@ figcaption { font-size: 14px; color: #a79f97; margin-top: 6px; text-align: cente
 .demo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 30px clamp(30px, 5vw, 70px); align-items: center; }
 .demo p { margin-top: 18px; }
 #window { height: 560px; display: grid; }
-#window #stage { border-radius: 14px; } #window #view { touch-action: pan-y; }
+#window #stage { border-radius: 14px; } #window #walls { display: none; } #window #view { touch-action: pan-y; }
 .guess { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 30px clamp(30px, 7vw, 110px); align-items: center; }
 .guess > div { max-width: 600px; } .guess p { margin-top: 18px; font-size: 19px; }
 .guess h3 { font-size: 18px; letter-spacing: 0; margin: 32px 0 6px; }
@@ -109,21 +109,21 @@ input[type=number], select { border: 1px solid #8f867d; background: #fff; paddin
 #choices .link { justify-self: start; } #ground { border: 1.5px solid var(--line); border-radius: 10px; padding: 14px 16px; } #ground button { margin-top: 10px; }
 #choices details[open] { padding-bottom: 16px; } #choices details > * + * { margin-top: 8px; } #choices details p { padding: 0; } #choices summary { font-size: 16px; padding: 12px 30px 12px 0; } #choices summary span { font-weight: 400; color: var(--quiet); margin-left: 4px; }
 
-#measure { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 1; padding: 7px 16px; font-size: 15px; background: var(--paper); } #measure:hover, #measure[aria-pressed=true] { background: var(--ink); color: #fff; }
+#tools { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 1; display: flex; gap: 8px; } #tools button { padding: 7px 16px; font-size: 15px; background: var(--paper); white-space: nowrap; } #tools button:hover, #tools [aria-pressed=true] { background: var(--ink); color: #fff; }
 #reading { position: absolute; z-index: 1; top: 62px; left: 50%; transform: translateX(-50%); pointer-events: none; background: var(--ink); color: #fff; font-size: 15px; padding: 5px 12px; border-radius: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; } #view.measuring { cursor: crosshair; }
-#real { position: absolute; width: max-content; z-index: 1; top: 104px; left: 50%; transform: translateX(-50%); font-size: 15px; background: var(--paper); border-radius: 10px; padding: 7px 14px; white-space: nowrap; } #truth { display: flex; align-items: center; gap: 7px; } #truth[hidden] { display: none; } #truth label { flex: none; } #truth input, #truth select { font-size: 16px; } #truth .main { padding: 6px 14px; font-size: 15px; }
+#real, #limit { position: absolute; width: max-content; z-index: 1; top: 104px; left: 50%; transform: translateX(-50%); font-size: 15px; background: var(--paper); border-radius: 10px; padding: 7px 14px; white-space: nowrap; } #limit { top: auto; bottom: 48px; display: flex; align-items: center; gap: 7px; } #limit input { font-size: 16px; } #truth { display: flex; align-items: center; gap: 7px; } #truth[hidden] { display: none; } #truth label { flex: none; } #truth input, #truth select { font-size: 16px; } #truth .main { padding: 6px 14px; font-size: 15px; }
 #tape { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; } #tape line { stroke: var(--ink); stroke-width: 2; } #tape circle { fill: var(--orange); stroke: var(--ink); stroke-width: 2; }
 #stage { position: relative; background: var(--stage); min-width: 0; overflow: hidden; }
 #view { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; } #view:active { cursor: grabbing; } #view:focus-visible { outline-offset: -3px; }
 #tags span { position: absolute; top: 18px; font-weight: 700; pointer-events: none; } #tagbefore { left: 20px; } #tagafter { right: 20px; }
-#tip { position: absolute; z-index: 1; pointer-events: none; background: var(--ink); color: #fff; font-size: 14px; padding: 5px 10px; border-radius: 6px; white-space: nowrap; transform: translate(-50%, calc(-100% - 14px)); } #view.onhole { cursor: pointer; }
+#tip { position: absolute; z-index: 2; box-shadow: 0 0 0 1px var(--paper); pointer-events: none; background: var(--ink); color: #fff; font-size: 14px; padding: 5px 10px; border-radius: 6px; white-space: nowrap; transform: translate(-50%, calc(-100% - 14px)); } #view.onhole { cursor: pointer; }
 #line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; }
 #split { position: absolute; left: 0; width: 100%; bottom: 58px; height: 44px; margin: 0; appearance: none; background: none; pointer-events: none; }
 #split::-webkit-slider-thumb { appearance: none; pointer-events: auto; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--orange) linear-gradient(90deg, #0000 38%, var(--ink) 38% 42%, #0000 42% 58%, var(--ink) 58% 62%, #0000 62%) 50% / 100% 36% no-repeat; cursor: ew-resize; }
 #split::-moz-range-thumb { pointer-events: auto; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--orange) linear-gradient(90deg, #0000 38%, var(--ink) 38% 42%, #0000 42% 58%, var(--ink) 58% 62%, #0000 62%) 50% / 100% 36% no-repeat; cursor: ew-resize; }
 #key { position: absolute; left: 20px; right: 20px; bottom: 16px; font-size: 14px; display: flex; flex-wrap: wrap; gap: 2px 18px; }
 #key span::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; background: currentColor; }
-#key .red::before { color: #d90f33; } #key .blue::before { color: var(--blue); } #key .orange::before { color: #ed8c29; } #key button { margin-left: auto; }
+#key .red::before { color: #d90f33; } #key .blue::before { color: var(--blue); } #key .orange::before { color: #ed8c29; } #key .thin::before { color: var(--thin); } #key .nearly::before { color: var(--nearly); } #key button { margin-left: auto; }
 
 #report { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 44px; padding: 40px 30px 60px; border-top: 1px solid var(--line); font-size: 16px; }
 #report h2 { margin-bottom: 14px; } #report h3 { margin: 26px 0 6px; }
@@ -142,6 +142,7 @@ table { width: 100%; border-collapse: collapse; font-size: 15px; } th, td { text
   #window { height: 440px; } .guess img { width: min(68%, 290px); margin: 0 auto; } .questions { padding-bottom: 64px; } footer .main { margin-left: 0; width: 100%; }
   #tool { display: flex; flex-direction: column; height: auto; }
   #panel { padding: 20px 18px; overflow: visible; }
+  #tool #tags span { top: auto; bottom: 108px; } #limit { bottom: 66px; padding: 5px 12px; }
   #tool #stage { height: 56vh; height: 56svh; order: -1; }
   #report { grid-template-columns: minmax(0, 1fr); padding: 30px 18px 50px; }
 }

@@ -1,9 +1,11 @@
 // Closing holes. A hole is first covered with the smoothest set of triangles
 // that joins its rim, then divided until the triangles match their neighbours,
-// then relaxed like a soap film.
+// then relaxed like a soap film, and rounded where the surface around it is round.
 import { Edges, bounds, cross, describeRim, dist, dot, len, next, prev, sub } from './mesh.js';
 import { countCrossings } from './cross.js';
+import { bend, facing, trust } from './curve.js';
 
+const MOST = 9000; // new points in a patch; rounding more than this takes too long
 const LARGEST = 160; // rims longer than this are cut into shorter ones first
 
 /** Follows rim edges into loops that never use a vertex twice. */
@@ -108,8 +110,9 @@ function coverAny(P, loop, beside, taken) {
 }
 
 /** Divides the cover's triangles and evens them out. Rim points stay put. A
- * flat patch needs no relaxing. */
-export function refine(P, n, tris, taken, sizes = null, relaxed = true) {
+ * flat patch needs no relaxing. With `lean`, the way the scan leaves each rim
+ * point, `round(follow)` gives a patch that carries on from there. */
+export function refine(P, n, tris, taken, sizes = null, relaxed = true, lean = null) {
   const pts = Array.from(P);
   const D = (a, b) => dist(pts, a, b);
   const size = sizes ? Array.from(sizes) : []; // how far apart the points are, around each one
@@ -174,7 +177,20 @@ export function refine(P, n, tris, taken, sizes = null, relaxed = true) {
     film(pts, n, tris, cot);
     relaxAll();
   }
-  return { pts, tris };
+  if (!lean || size.length === n || size.length - n > MOST) return { pts, tris };
+  const flat = { pts: pts.slice(), tris: tris.map((t) => [...t]) };
+  const round = (follow) => {
+    pts.splice(0, pts.length, ...flat.pts);
+    tris.length = 0;
+    on.clear();
+    flat.tris.forEach((t, i) => put(i, [...t]));
+    for (let k = 0; k < 4; k++) { // the patch grows as it rounds, and its shape is what says how to bend it
+      if (!bend(pts, n, tris, lean, cot, follow)) return null;
+      relaxAll();
+    }
+    return { pts: pts.slice(), tris: tris.map((t) => [...t]) };
+  };
+  return { ...flat, round };
 }
 
 /** Moves the new points to where a soap film would hold them. */
@@ -214,14 +230,17 @@ function film(pts, n, tris, cot) {
 }
 
 /** Closes every hole that `wanted` accepts. `box` gives the walls and flat base
- * for an open underside that no patch can cover without cutting through it. */
-export function fillHoles(v, f, wanted, box = null) {
+ * for an open underside that no patch can cover without cutting through it.
+ * `round` says which holes may follow the surface around them. */
+export function fillHoles(v, f, wanted, box = null, round = () => true) {
   const nv = v.length / 3;
   const edges = new Edges(f, nv);
   const loops = rimLoops(f, edges.rims());
   const patches = [];
   const skipped = [];
   let failed = 0;
+  let heading = null;
+  const model = bounds(v, f);
   for (const loop of loops) {
     const ids = loop.map((h) => f[h]);
     const rim = describeRim(v, ids, loop.reduce((s, h) => s + dist(v, f[h], f[next(h)]), 0));
@@ -229,6 +248,7 @@ export function fillHoles(v, f, wanted, box = null) {
     const n = ids.length;
     if (n < 3) { failed++; continue; }
     // Triangles that close a hole run against the rim.
+    const may = round(rim, ids);
     const ring = ids.reverse();
     const P = new Float64Array(3 * n);
     ring.forEach((a, i) => { for (let k = 0; k < 3; k++) P[3 * i + k] = v[3 * a + k]; });
@@ -236,10 +256,26 @@ export function fillHoles(v, f, wanted, box = null) {
     const taken = (i, k) => edges.has(ring[i], ring[k]);
     const plain = coverAny(P, ring.map((_, i) => i), beside, taken);
     if (!plain) { failed++; continue; }
-    const fine = refine(P, n, plain.map((t) => [...t]), taken);
-    patches.push({ rim, ring, plain: { pts: Array.from(P), tris: plain }, fine, use: 'fine' });
+    let follow = 0;
+    let lean = null;
+    if (may && n > 3) {
+      heading ||= facing(v, f, loops.flatMap((l) => l.map((h) => f[h])));
+      const normals = ring.map(heading);
+      const t = trust(P, normals);
+      follow = t.turned > 0.6 && stands(v, f, P, t.axis, rim.span, model) ? 0 : t.follow;
+      if (follow > 0.02) lean = normals.map((N, i) => unit(cross(sub(P, (i + 1) % n, (i + n - 1) % n), N)) || [0, 0, 0]);
+    }
+    const fine = refine(P, n, plain.map((t) => [...t]), taken, null, true, lean);
+    const p = { rim, ring, plain: { pts: Array.from(P), tris: plain }, fine, use: 'fine' };
+    patches.push(p);
+    if (!fine.round) continue;
+    const curved = fine.round(follow);
+    // A cap that turns by 75 degrees rises 0.38 of its width. Anything well past that went wrong.
+    let rise = 0;
+    if (curved) for (let i = 3 * n; i < fine.pts.length; i += 3) rise = Math.max(rise, Math.hypot(curved.pts[i] - fine.pts[i], curved.pts[i + 1] - fine.pts[i + 1], curved.pts[i + 2] - fine.pts[i + 2]));
+    if (curved && rise < 0.5 * rim.span) { p.curved = curved; p.use = 'curved'; }
   }
-  if (!patches.length) return { v, f, filled: 0, added: 0, failed, skipped, invented: 0, boxed: 0 };
+  if (!patches.length) return { v, f, filled: 0, added: 0, failed, skipped, invented: 0, boxed: 0, rounded: 0 };
 
   const build = () => {
     const extra = [];
@@ -268,16 +304,28 @@ export function fillHoles(v, f, wanted, box = null) {
     if (!found) return m.spans.map(() => Infinity); // out of time, so assume the worst
     return m.spans.map(([a, b]) => { let n = 0; for (let t = a; t < b; t++) n += found.hit[t]; return n; });
   };
-  // Where the smooth patch cuts through the model, keep the plain one if it cuts less.
+  // Where a rounded patch cuts through the model, go back to the film if it cuts
+  // less. A few triangles folded at a ragged rim are no reason to: those are
+  // taken out and closed again later.
   let mesh = build();
-  const smooth = cuts(mesh);
+  let smooth = cuts(mesh);
+  const few = (p, i) => p.use === 'curved' && smooth[i] <= 0.01 * p.curved.tris.length;
+  if (patches.some((p, i) => smooth[i] && p.use === 'curved' && !few(p, i))) {
+    patches.forEach((p, i) => { if (smooth[i] && p.use === 'curved' && !few(p, i)) p.use = 'fine'; });
+    const film = cuts(build());
+    patches.forEach((p, i) => { if (p.curved && p.use === 'fine') { if (film[i] >= smooth[i]) p.use = 'curved'; else p.curved = null; } });
+    mesh = build();
+    smooth = cuts(mesh);
+  }
+  // Where the smooth patch does, keep the plain one if that cuts less.
+  smooth = smooth.map((x, i) => (few(patches[i], i) ? 0 : x));
   if (smooth.some(Boolean)) {
     patches.forEach((p, i) => { if (smooth[i]) p.use = 'plain'; });
     const plain = cuts(build());
-    patches.forEach((p, i) => { if (smooth[i] && plain[i] / p.plain.tris.length >= smooth[i] / p.fine.tris.length) p.use = 'fine'; });
+    patches.forEach((p, i) => { if (smooth[i] && plain[i] / p.plain.tris.length >= smooth[i] / p[p.curved ? 'curved' : 'fine'].tris.length) p.use = p.curved ? 'curved' : 'fine'; });
     mesh = build();
     const now = cuts(mesh);
-    const long = Math.max(...bounds(v, f).size);
+    const long = Math.max(...model.size);
     const bad = box ? patches.filter((p, i) => now[i] > 10 && p.rim.span > 0.15 * long).sort((a, b) => b.rim.span - a.rim.span).slice(0, 4) : [];
     if (bad.length) {
       for (const p of bad) { p.was = p.use; p.box = box(v, p.ring); if (p.box) p.use = 'box'; }
@@ -287,5 +335,20 @@ export function fillHoles(v, f, wanted, box = null) {
     }
   }
   const area = patches.reduce((s, p) => s + p[p.use].tris.reduce((q, t) => q + len(face(p[p.use].pts, ...t)) / 2, 0), 0);
-  return { v: mesh.v, f: mesh.f, filled: patches.length, added: (mesh.f.length - f.length) / 3, failed, skipped, invented: area, boxed: patches.filter((p) => p.use === 'box').length };
+  return { v: mesh.v, f: mesh.f, filled: patches.length, added: (mesh.f.length - f.length) / 3, failed, skipped, invented: area, boxed: patches.filter((p) => p.use === 'box').length, rounded: patches.filter((p) => p.use === 'curved').length };
+}
+
+/** True for a wide opening with a level rim and the whole model on one side of
+ * it. That's the side the thing stood on, and it should stay flat. (Not asked
+ * when the surface is already closing over the hole, as on top of a ball.) */
+function stands(v, f, P, axis, span, model) {
+  const long = Math.max(...model.size);
+  if (span < 0.15 * long) return false;
+  const along = (a, i) => a[i] * axis[0] + a[i + 1] * axis[1] + a[i + 2] * axis[2];
+  let [lo, hi] = [Infinity, -Infinity];
+  for (let i = 0; i < P.length; i += 3) { const x = along(P, i); lo = Math.min(lo, x); hi = Math.max(hi, x); }
+  if (hi - lo > 0.06 * span) return false;
+  let top = -Infinity;
+  for (let h = 0; h < f.length; h++) { const x = along(v, 3 * f[h]); if (x > top) top = x; }
+  return top <= hi + 0.02 * long;
 }

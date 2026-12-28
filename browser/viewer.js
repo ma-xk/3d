@@ -37,6 +37,7 @@ export class Viewer {
     this.ruler = []; // the points being measured
     this.measuring = false;
     this.marked = null; // a loose piece that is pointed at
+    this.walls = null; // how thick the repaired model is, when that's what is shown
     this.split = 0.5;
     this.still = false; // on the home page the wheel scrolls the page instead of zooming
     this.turn = [-0.6, 0.35];
@@ -65,9 +66,29 @@ export class Viewer {
         return { vao, n: faces ? faces.length : points.length / 3 };
       };
       this.sides[side] = { solid: load(mesh.v, mesh.f), rims: load(mesh.rims), made: mesh.made * 3, whole: mesh.whole, buffers, v: mesh.v, f: mesh.f, of: mesh.of };
-      if (side === 'after') this.mark(-1);
+      if (side === 'after') { this.mark(-1); this.setWalls(null); }
       this.low = mesh.low;
       this.size = mesh.size;
+    }
+    this.draw();
+  }
+
+  /** Paints the repaired side by thickness instead: its triangles sorted into
+   * thin, nearly thin and the rest, starting at from[0], from[1] and from[2]. */
+  setWalls(walls) {
+    const { gl } = this;
+    const side = this.sides.after;
+    if (this.walls) { gl.deleteVertexArray(this.walls.vao); gl.deleteBuffer(this.walls.buffer); }
+    this.walls = null;
+    if (walls && gl && side) {
+      const [vao, buffer] = [gl.createVertexArray(), gl.createBuffer()];
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, side.buffers[0]);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, walls.f, gl.STATIC_DRAW);
+      this.walls = { vao, buffer, from: walls.from, wall: walls.wall };
     }
     this.draw();
   }
@@ -172,7 +193,7 @@ export class Viewer {
       const s = (gx * qx + gy * qy + gz * qz) / det;
       if (s > 0 && s < near) { near = s; at = t / 3; }
     }
-    return at < 0 ? null : { point: eye.map((x, k) => x + near * d[k]), piece: side.of ? side.of[at] : -1 };
+    return at < 0 ? null : { point: eye.map((x, k) => x + near * d[k]), piece: side.of ? side.of[at] : -1, wall: this.walls && side === this.sides.after ? this.walls.wall[at] : null };
   }
 
   /** Where a point of the model is on the canvas. */
@@ -228,11 +249,11 @@ export class Viewer {
   /** A picture of one side, as a JPEG. */
   async shot(side, w, h) {
     const { canvas } = this;
-    const keep = [this.lit, this.plane, this.ruler, this.marked];
-    [this.lit, this.plane, this.ruler, this.marked] = [-1, null, [], null];
+    const keep = [this.lit, this.plane, this.ruler, this.marked, this.walls];
+    [this.lit, this.plane, this.ruler, this.marked, this.walls] = [-1, null, [], null, null];
     this.paint([w, h], side);
     const out = new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.92)); // takes the picture now, and packs it later
-    [this.lit, this.plane, this.ruler, this.marked] = keep;
+    [this.lit, this.plane, this.ruler, this.marked, this.walls] = keep;
     this.paint();
     return { bytes: new Uint8Array(await (await out).arrayBuffer()), w, h };
   }
@@ -250,7 +271,7 @@ export class Viewer {
     for (const x of ['pointerup', 'pointercancel']) c.addEventListener(x, (e) => {
       down.delete(e.pointerId);
       apart = 0;
-      if (x === 'pointerup' && tap && !this.still && e.timeStamp - tap.at < 600 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 6) { const at = spot(e); this.ontap(this.measuring ? -1 : this.holeAt(...at, e.pointerType === 'mouse' ? 5 : 16), ...at); }
+      if (x === 'pointerup' && tap && !this.still && e.timeStamp - tap.at < 600 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 6) { const at = spot(e); this.ontap(this.measuring || this.walls ? -1 : this.holeAt(...at, e.pointerType === 'mouse' ? 5 : 16), ...at); }
       tap = null;
     });
     c.addEventListener('pointerleave', () => { point = null; this.onpoint(-1); });
@@ -259,7 +280,7 @@ export class Viewer {
       const was = down.get(e.pointerId);
       if (!was) {
         if (e.pointerType !== 'mouse' || this.still) return;
-        if (!point) requestAnimationFrame(() => { if (!point || down.size) { point = null; return; } const [x, y] = point; point = null; this.onpoint(this.measuring ? -1 : this.holeAt(x, y, 5), x, y); });
+        if (!point) requestAnimationFrame(() => { if (!point || down.size) { point = null; return; } const [x, y] = point; point = null; this.onpoint(this.measuring || this.walls ? -1 : this.holeAt(x, y, 5), x, y); });
         point = spot(e);
         return;
       }
@@ -315,10 +336,17 @@ export class Viewer {
       gl.bindVertexArray(side.solid.vao);
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1, 1);
-      gl.uniform3f(this.at.color, 0.8, 0.785, 0.765);
-      gl.drawElements(gl.TRIANGLES, side.made, gl.UNSIGNED_INT, 0);
-      gl.uniform3f(this.at.color, 0.196, 0.408, 0.961);
-      gl.drawElements(gl.TRIANGLES, side.solid.n - side.made, gl.UNSIGNED_INT, side.made * 4);
+      const paint = (r, g, b, start, end) => { gl.uniform3f(this.at.color, r, g, b); gl.drawElements(gl.TRIANGLES, end - start, gl.UNSIGNED_INT, 4 * start); };
+      if (this.walls && side === after) {
+        const { vao, from: at } = this.walls;
+        gl.bindVertexArray(vao);
+        paint(0.6, 0.05, 0.42, at[0], at[1]); // --thin and --nearly in style.css
+        paint(0.96, 0.78, 0.25, at[1], at[2]);
+        paint(0.8, 0.785, 0.765, at[2], at[3]);
+      } else {
+        paint(0.8, 0.785, 0.765, 0, side.made);
+        paint(0.196, 0.408, 0.961, side.made, side.solid.n);
+      }
       gl.uniform1f(this.at.flat_, 1);
       gl.uniform3f(this.at.color, 0.85, 0.06, 0.2);
       gl.bindVertexArray(side.rims.vao);

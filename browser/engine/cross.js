@@ -1,11 +1,10 @@
-// Finds triangles that cut through other triangles.
+// Finds triangles that cut through other triangles, with a tree that finds what's near what.
 import { cross, dot } from './mesh.js';
 
-/** Counts them, or gives up with null after `seconds`. With `only`, just those
- * triangles are tested, each against the whole mesh. */
-export function countCrossings(v, f, { only = null, seconds = 20 } = {}) {
+/** Sorts triangles into a tree of boxes. Node i covers list[from[i]..to[i]); its
+ * children are left[i] and left[i] + 1. `box` has each triangle's own box. */
+export function tree(v, f) {
   const n = f.length / 3;
-  if (!n) return { count: 0, hit: new Uint8Array(0) };
   const box = new Float64Array(6 * n);
   for (let t = 0; t < n; t++) {
     for (let k = 0; k < 3; k++) {
@@ -14,7 +13,6 @@ export function countCrossings(v, f, { only = null, seconds = 20 } = {}) {
       box[6 * t + 3 + k] = Math.max(a, b, c);
     }
   }
-  // A tree of boxes. Node i covers list[from[i]..to[i]); its children are left[i] and left[i] + 1.
   const list = Uint32Array.from({ length: n }, (_, i) => i);
   const most = 2 * n + 2;
   const from = new Uint32Array(most), to = new Uint32Array(most), left = new Uint32Array(most);
@@ -44,7 +42,15 @@ export function countCrossings(v, f, { only = null, seconds = 20 } = {}) {
     from[nodes] = from[i]; to[nodes++] = a;
     from[nodes] = a; to[nodes++] = to[i];
   }
+  return { box, list, from, to, left, hull };
+}
 
+/** Counts them, or gives up with null after `seconds`. With `only`, just those
+ * triangles are tested, each against the whole mesh. */
+export function countCrossings(v, f, { only = null, seconds = 20 } = {}) {
+  const n = f.length / 3;
+  if (!n) return { count: 0, hit: new Uint8Array(0) };
+  const { box, list, from, to, left, hull } = tree(v, f);
   const hit = new Uint8Array(n);
   const stack = new Uint32Array(256);
   const stop = performance.now() + 1000 * seconds;

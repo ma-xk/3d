@@ -4,6 +4,7 @@ import { findFloor, turnUp } from './engine/cut.js';
 import { bounds, firstFaces, measure, shells } from './engine/mesh.js';
 import { ReadError, UNITS, read } from './engine/read.js';
 import { partTwins, shareCorners } from './engine/repair.js';
+import { bands, thickness } from './engine/thick.js';
 import { MeshoptSimplifier } from './vendor/meshopt_simplifier.js';
 import { writeSTL } from './engine/write.js';
 
@@ -32,8 +33,9 @@ function sort(before, after) {
   return { f: Uint32Array.from([real, made].flatMap((x) => x)), made: real.length / 3 };
 }
 
-/** The separate pieces, largest first: how long each is and one of its points. */
-function pieces(v, f) {
+/** The separate pieces, largest first: how long each is and one of its points,
+ * given as it was before smoothing, since a repair looks for it there. */
+function pieces(v, f, was) {
   const parts = shells(f, v.length / 3);
   const all = Array.from(parts.size, (triangles) => ({ triangles, first: Infinity, lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] }));
   for (let h = 0; h < f.length; h++) {
@@ -44,7 +46,7 @@ function pieces(v, f) {
   const order = all.map((_, i) => i).sort((a, b) => all[b].triangles - all[a].triangles);
   const rank = [];
   order.forEach((i, k) => { rank[i] = k; });
-  return { of: parts.of.map((i) => rank[i]), pieces: order.map((i) => ({ span: Math.hypot(...all[i].hi.map((x, k) => x - all[i].lo[k])), at: [0, 1, 2].map((k) => v[3 * all[i].first + k]) })) };
+  return { of: parts.of.map((i) => rank[i]), pieces: order.map((i) => ({ span: Math.hypot(...all[i].hi.map((x, k) => x - all[i].lo[k])), at: [0, 1, 2].map((k) => was[3 * all[i].first + k]) })) };
 }
 
 const show = (mesh, m, extra = {}) => ({ v: Float32Array.from(mesh.v), f: Uint32Array.from(mesh.f), made: mesh.f.length / 3, rims: m.rims, low: m.low, size: m.size, ...extra });
@@ -73,6 +75,22 @@ onmessage = async ({ data }) => {
       postMessage({ job, floor: found && { up: found.up, cut: (found.height - low) * UNITS[data.unit] * data.scale } });
       return;
     }
+    if (data.thin) { // how thick the walls are, for the picture
+      const { v, f } = last;
+      const long = Math.max(...bounds(v, f).size);
+      const most = Math.min(long, Math.max(10, 4 * data.thin));
+      if (!last.walls || last.walls.most < most) last.walls = { ...thickness(v, f, most, (x) => postMessage({ job, progress: 'Measuring the walls', done: 0.98 * x })), most };
+      const { band, thin } = bands(f, v.length / 3, last.walls, data.thin);
+      const from = [0, 0, 0, 0];
+      for (const b of band) from[b + 1] += 3;
+      for (let b = 1; b < 4; b++) from[b] += from[b - 1];
+      const at = from.slice();
+      const g = new Uint32Array(f.length);
+      band.forEach((b, t) => { for (let k = 0; k < 3; k++) g[at[b]++] = f[3 * t + k]; });
+      const wall = last.walls.wall.slice();
+      postMessage({ job, walls: { f: g, from, wall, thin, least: data.thin, most: last.walls.most } }, [g.buffer, wall.buffer]);
+      return;
+    }
     if (data.stl) {
       const v = partTwins(last.v, last.f);
       const bytes = writeSTL(v, last.f);
@@ -86,14 +104,14 @@ onmessage = async ({ data }) => {
     }
     const r = await clean(file, data.options, (progress, done) => postMessage({ job, progress, done }), simplify);
     const before = prepare(file, data.options.unit, data.options.up, data.options.scale);
-    last = { ...r.mesh, closed: r.after.closed };
-    const reduced = r.steps.some((s) => s.title === 'Fewer triangles'); // then no triangle is an original
-    const order = reduced ? { whole: true } : sort(r.scan, r.mesh);
+    const reduced = !r.traced; // then no triangle is an original
+    const order = reduced ? { whole: true } : sort(r.scan, r.traced);
     const one = show(before, r.before);
     const two = show(r.mesh, r.after, order);
-    const parts = pieces(r.mesh.v, two.f);
+    last = { v: r.mesh.v, f: two.f.slice(), closed: r.after.closed };
+    const parts = pieces(r.mesh.v, two.f, r.traced?.v || r.mesh.v);
     two.of = parts.of;
-    postMessage({ job, cleaned: { ...r, before: light(r.before), after: light(r.after), mesh: undefined, scan: undefined, pictures: [one, two], pieces: parts.pieces, painted: !reduced } }, [one.v.buffer, one.f.buffer, two.v.buffer, two.f.buffer, two.of.buffer, r.bytes.buffer]);
+    postMessage({ job, cleaned: { ...r, before: light(r.before), after: light(r.after), mesh: undefined, scan: undefined, traced: undefined, pictures: [one, two], pieces: parts.pieces, painted: !reduced } }, [one.v.buffer, one.f.buffer, two.v.buffer, two.f.buffer, two.of.buffer, r.bytes.buffer]);
   } catch (e) {
     if (e instanceof ReadError) postMessage({ job, error: e.message });
     else postMessage({ job, error: `Something went wrong: ${e.message}`, unexpected: e.stack });

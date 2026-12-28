@@ -6,6 +6,7 @@ import { fillHoles } from './fill.js';
 import * as fix from './repair.js';
 import { ReadError, UNITS, UNIT_NAMES, threeMF } from './read.js';
 import { smallHole } from './small.js';
+import { STRENGTHS, smooth } from './smooth.js';
 import { write } from './write.js';
 
 export const DEFAULTS = {
@@ -14,6 +15,8 @@ export const DEFAULTS = {
   weld: 0.001, // mm
   specks: 0.01, // drop pieces smaller than this share of the main one
   holes: null, // mm across; null means small for its size, Infinity closes every hole
+  round: true, // let a patch follow the surface around its hole
+  smooth: '', // light or strong; the edges stay
   target: 0, // triangles to reduce to; 0 keeps them all
   bed: false, // move the lowest point to z = 0
   up: null, // which way in the scan is up: [x, y, z]
@@ -69,6 +72,32 @@ function outline(v, ids) {
   const n = [0, 0, 0];
   for (let i = 0; i < ring.length; i += 3) { const j = (i + 3) % ring.length; for (let k = 0; k < 3; k++) n[k] -= ring[i + (k + 1) % 3] * ring[j + (k + 2) % 3] - ring[i + (k + 2) % 3] * ring[j + (k + 1) % 3]; }
   return { ring, facing: n };
+}
+
+/** Smooths, then puts back any spot where that made the surface cut through
+ * itself. Spots that already did are left alone. Null if that can't be done. */
+function even(v, f, strength, long, still) {
+  const was = countCrossings(v, f, { seconds: 8 });
+  if (!was) return null; // out of time, and it isn't worth a risk
+  const nv = v.length / 3;
+  const back = new Uint8Array(nv);
+  const keep = (bad) => bad.forEach((x, t) => { if (x) for (let k = 0; k < 3; k++) back[f[3 * t + k]] = 1; });
+  if (was.count) keep(fix.spread(f, nv, fix.spread(f, nv, was.hit)));
+  const want = smooth(v, f, strength, long, still);
+  for (let round = 0; ; round++) {
+    const moved = Float64Array.from(want, (x, i) => Math.fround(back[(i / 3) | 0] ? v[i] : x)); // as the file will have it
+    const now = countCrossings(moved, f, { seconds: 8 });
+    if (!now) return null;
+    let bad = now.hit.map((x, t) => x && !was.hit[t]);
+    if (bad.some(Boolean) && now.count > was.count) {
+      if (round === 7) return null;
+      for (let k = 0; k < round; k++) bad = fix.spread(f, nv, bad);
+      keep(bad);
+      continue;
+    }
+    const by = Float64Array.from({ length: nv }, (_, i) => Math.hypot(moved[3 * i] - v[3 * i], moved[3 * i + 1] - v[3 * i + 1], moved[3 * i + 2] - v[3 * i + 2])).sort();
+    return { moved, most: by[nv - 1], typical: by[nv >> 1] };
+  }
 }
 
 export async function clean(file, options = {}, tell = () => {}, simplify = null) {
@@ -127,11 +156,12 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
   let twists = 0;
   let trimmed = '';
   let taller = '';
+  let grew = false; // or got shorter, but on purpose
 
   tell('Untangling the surface', 0.42);
   const tangle = { crowded: 0, removed: 0, parted: 0, split: 0 };
   const facing = { agreed: 0, turned: 0 };
-  const filled = { holes: 0, added: 0, area: 0, boxed: 0 };
+  const filled = { holes: 0, added: 0, area: 0, boxed: 0, rounded: 0 };
   const base = { added: 0, area: 0 };
   const flat = (rim, ids) => floor !== null && ids.every((a) => Math.abs(v[3 * a + 2] - floor) <= ON);
   const holes = []; // every hole there was to close, for the page to show
@@ -171,17 +201,19 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
       const yes = shut(rim, ids);
       if (list && !flat(rim, ids)) list.push({ center: rim.center, span: rim.span, close: yes, ...outline(v, ids) });
       return yes;
-    }, box);
+    }, box, (rim, ids) => o.round && !flat(rim, ids));
     v = filling.v;
     f = filling.f;
     filled.holes += filling.filled;
     filled.added += filling.added;
     filled.area += filling.invented;
     filled.boxed += filling.boxed;
-    if (filling.boxed) { // a new base makes the model taller, and that's meant
+    filled.rounded += filling.rounded;
+    if (filling.boxed || filling.rounded) { // a new base makes the model taller, and so can a rounded top. Both are meant.
       const size = bounds(v, f).size;
       const by = Math.hypot(...size.map((x, k) => x - wanted[k]));
-      if (by > 0.05) taller = ` It’s now ${size.map(mm).join(' × ')} mm.`;
+      if (by > Math.max(0.05, 0.005 * Math.max(...wanted))) grew = true;
+      if (grew || (filling.boxed && by > 0.05)) taller = ` It’s now ${size.map(mm).join(' × ')} mm.`;
       wanted = size;
     }
     return filling.filled;
@@ -245,9 +277,27 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
   if (o.drops.length) step('Pieces', `Removed ${many(dropped, 'piece')} you chose.`, dropped > 0);
   if (floor !== null) step('Base', `Cut ${mm(o.cut)} mm off the bottom${base.added ? ' and closed it with a flat base' : ''}.`);
   const kept = holes.filter((h) => !h.close && chosen(o.picks, h)).length;
-  step('Holes', !any ? 'Left open, as you asked.' : filled.holes ? `Closed ${many(filled.holes, 'hole')} with ${many(filled.added, 'new triangle')}.${filled.boxed ? ` The open underside got a flat base.${taller}` : ''}${kept ? ` Left ${many(kept, 'other')} open, as you asked.` : ''}` : before.holes.length ? 'None small enough to close.' : 'None.', filled.holes > 0);
+  step('Holes', !any ? 'Left open, as you asked.' : filled.holes ? `Closed ${many(filled.holes, 'hole')} with ${many(filled.added, 'new triangle')}.${filled.boxed ? ' The open underside got a flat base.' : ''}${filled.rounded ? ` ${filled.rounded === filled.holes ? (filled.holes === 1 ? 'It follows' : 'They follow') : `${n(filled.rounded)} of them ${filled.rounded === 1 ? 'follows' : 'follow'}`} the curve of the surface around ${filled.rounded === 1 ? 'it' : 'them'}.` : ''}${taller}${kept ? ` Left ${many(kept, 'other')} open, as you asked.` : ''}` : before.holes.length ? 'None small enough to close.' : 'None.', filled.holes > 0);
 
   if (rebuilt) step('Overlaps', `Rebuilt ${many(rebuilt, 'triangle')} that cut through others or sat next to them.`);
+
+  let traced = { v, f }; // the points where the scan had them, to tell its own triangles from ours
+  let rough = false; // smoothing was asked for and couldn't be done
+  if (STRENGTHS[o.smooth]) {
+    tell('Smoothing', 0.65);
+    const was = bounds(v, f).size;
+    const done = even(v, f, STRENGTHS[o.smooth], Math.max(...was), (i) => floor !== null && Math.abs(v[3 * i + 2] - floor) <= ON);
+    if (done?.most > 1e-4) {
+      v = done.moved;
+      const size = bounds(v, f).size; // tips and corners get a little shorter, and that's meant
+      const less = size.some((x, k) => Math.abs(x - was[k]) > Math.max(0.005 * was[k], 0.05));
+      if (less) { grew = true; wanted = wanted.map((x, k) => x + size[k] - was[k]); }
+      step('Smoothing', `Evened out the surface and kept its edges. Half of it moved less than ${mm(done.typical)} mm, and nothing moved more than ${mm(done.most)} mm.${less ? ` It’s now ${size.map(mm).join(' × ')} mm, not ${was.map(mm).join(' × ')} mm.` : ''}`);
+    } else {
+      rough = !done;
+      step('Smoothing', done ? 'It was already smooth.' : 'Left as it was, because smoothing would have made the surface cut through itself.', false);
+    }
+  }
 
   if (o.target && f.length / 3 > o.target && simplify) {
     tell('Reducing triangles', 0.66);
@@ -257,6 +307,7 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
     settle();
     if (any && close()) settle();
     uncross();
+    traced = null;
     step('Fewer triangles', `Went from ${n(from)} to ${n(f.length / 3)}.`);
   }
   if (o.bed) {
@@ -277,7 +328,7 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
   const sized = wanted.every((x, k) => Math.abs(x - after.size[k]) <= Math.max(slack * x, 0.05));
   const checks = [
     ['The file says exactly what we meant to write', exact && back.unit === 'mm'],
-    [floor === null ? filled.boxed || dropped ? 'It is the size it should be' : 'It is the same size as the scan, not counting specks' : 'It is the same size as the scan, not counting specks and what you cut off', sized],
+    [floor === null ? grew || filled.boxed || dropped ? 'It is the size it should be' : 'It is the same size as the scan, not counting specks' : 'It is the same size as the scan, not counting specks and what you cut off', sized],
     ['The surface is closed, with no holes', after.closed],
     ['No edge or point is tangled', !after.crowdedEdges && !after.pinchedVertices],
     ['The outside faces out', after.facing === 'outward'],
@@ -295,11 +346,12 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
   if (after.slivers) left.push(`${many(after.slivers, 'triangle has', 'triangles have')} almost no area. Slicers ignore them.`);
   if (after.shells - after.cavities > 1) left.push(`It is in ${n(after.shells - after.cavities)} separate pieces. Pieces that don’t touch will print apart. Click a loose one on the model to remove it.`);
   for (const c of checks) if (!c.ok && c.text.startsWith('It is the s')) left.push(`The size changed from ${wanted.map(mm).join(' × ')} mm to ${after.size.map(mm).join(' × ')} mm.`);
+  if (rough) left.push('We couldn’t smooth this one without making the surface cut through itself, so it isn’t smoothed.');
   const invented = after.area ? filled.area / after.area : 0;
 
   tell('Done', 1);
   return {
-    ready: checks.every((c) => c.ok), before, after, steps, checks, left, invented, bytes, scan,
+    ready: checks.every((c) => c.ok), before, after, steps, checks, left, invented, bytes, scan, traced,
     base: after.area ? base.area / after.area : 0,
     holes: holes.sort((a, b) => b.span - a.span),
     mesh: { v: back.v, f: back.f }, unit: UNIT_NAMES[unit], notes: file.notes,

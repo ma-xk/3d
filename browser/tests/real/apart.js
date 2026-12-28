@@ -23,7 +23,7 @@ export function scatter(v, f, count, seed = 5) {
   return pts;
 }
 
-function toTriangle(px, py, pz, v, a, b, c) { // squared distance (Ericson, Real-Time Collision Detection 5.1.5)
+export function toTriangle(px, py, pz, v, a, b, c) { // squared distance (Ericson, Real-Time Collision Detection 5.1.5)
   const abx = v[b] - v[a], aby = v[b + 1] - v[a + 1], abz = v[b + 2] - v[a + 2];
   const acx = v[c] - v[a], acy = v[c + 1] - v[a + 1], acz = v[c + 2] - v[a + 2];
   const apx = px - v[a], apy = py - v[a + 1], apz = pz - v[a + 2];

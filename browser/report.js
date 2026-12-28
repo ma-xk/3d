@@ -191,7 +191,7 @@ export async function report(d) {
   };
   list('What was changed', d.steps);
   list('Worth knowing', d.left.map((t) => ['', t]));
-  list('Not checked', [['', 'Whether thin parts are thick enough to print, where it needs supports, whether it fits your printer, and how close the scan is to the real thing.']]);
+  list('Not checked', [['', 'Whether your printer can manage the thin parts, where it needs supports, whether it fits your printer, and how close the scan is to the real thing.']]);
   p.pages.forEach((ops, k) => {
     p.ops = ops;
     p.rule(EDGE, 44, wide);

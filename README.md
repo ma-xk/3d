@@ -21,7 +21,9 @@ node --test browser/tests/*.test.mjs                # its tests, no packages nee
 
 You can click single holes to close them or leave them open, click loose pieces to remove them, slice off the ground a
 scan stood on, measure between two points, resize the scan by typing the real length of what you measured,
-undo any of it, and save a 3MF, an STL and a PDF report. It reads GLB as well,
+undo any of it, and save a 3MF, an STL and a PDF report. Patches carry on the curve of the surface around a hole, except
+where the scan stood on something, which stays flat. Smoothing (off unless asked for) evens out bumps and keeps sharp
+edges, and the wall thickness view shows what is thinner than a limit you set. It reads GLB as well,
 and it has no slice test. Reducing triangles uses [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), in
 `browser/vendor/`.
 
@@ -36,6 +38,7 @@ node tests/real/fetch.mjs                           # downloads the scans (about
 node tests/real/bench.mjs all results.json out      # repairs each one twice; about five minutes
 node tests/real/report.mjs results.json --check     # says if anything got worse; without --check, rewrites RESULTS.md
 python tests/real/judge.py results.json out         # outside libraries check the files and slice them
+node tests/real/punch.mjs                           # cuts holes where the surface is known, and measures the patches
 ```
 
 `browser/tests/referee.py` breaks simple shapes on purpose instead, and checks the results with lib3mf, manifold3d and
