@@ -67,6 +67,35 @@ function around(f, nv) {
   return (a) => list.subarray(at[a], at[a + 1]);
 }
 
+/** Joins wider cracks: every point on an edge goes to the nearest one across from
+ * it, and to no other, so that a crack closes but the edge itself keeps its points. */
+export function joinCracks(v, f, tolerance) {
+  const edges = new Edges(f, v.length / 3);
+  const beside = new Map();
+  const add = (a, b) => { if (beside.has(a)) beside.get(a).push(b); else beside.set(a, [b]); };
+  for (const h of edges.rims()) { add(f[h], f[next(h)]); add(f[next(h)], f[h]); }
+  const drawers = new Map();
+  const cell = (a, k) => Math.floor(v[3 * a + k] / tolerance);
+  for (const a of beside.keys()) { const key = mix(cell(a, 0), cell(a, 1), cell(a, 2)); if (drawers.has(key)) drawers.get(key).push(a); else drawers.set(key, [a]); }
+  const pairs = [];
+  for (const a of beside.keys()) {
+    const own = new Set([a]); // what is next to it on its own edge
+    let front = [a];
+    for (let k = 0; k < 6; k++) { const more = []; for (const x of front) for (const y of beside.get(x)) if (!own.has(y)) { own.add(y); more.push(y); } front = more; }
+    let [best, near] = [-1, tolerance];
+    for (let x = -1; x < 2; x++) for (let y = -1; y < 2; y++) for (let z = -1; z < 2; z++) for (const b of drawers.get(mix(cell(a, 0) + x, cell(a, 1) + y, cell(a, 2) + z)) || []) { if (own.has(b)) continue; const d = dist(v, a, b); if (d <= near) { near = d; best = b; } }
+    if (best >= 0) pairs.push([near, a, best]);
+  }
+  pairs.sort((p, q) => p[0] - q[0]);
+  const to = new Map();
+  const used = new Set();
+  for (const [, a, b] of pairs) if (!used.has(a) && !used.has(b)) { used.add(a).add(b); to.set(a, b); }
+  if (!to.size) return { v, f, joined: 0 };
+  const w = Float64Array.from(v);
+  for (const [a, b] of to) for (let k = 0; k < 3; k++) w[3 * b + k] = (v[3 * a + k] + v[3 * b + k]) / 2;
+  return { v: w, f: f.map((a) => to.get(a) ?? a), joined: to.size };
+}
+
 /** Collapses edges of no length, where that leaves the surface in one sheet. */
 export function collapseShort(v, f, tolerance) {
   const nv = v.length / 3;

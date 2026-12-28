@@ -18,15 +18,19 @@ import { drain, fillIn, pockets } from './pockets.js';
 import { fits } from './printer.js';
 import { bridge, trimLayers } from './stitch.js';
 import { mirrorPatch } from './mirror.js';
-import { STRENGTHS, smooth } from './smooth.js';
+import { trimEdges } from './ragged.js';
+import { calm } from './ripples.js';
+import { STRENGTHS, smooth, suit } from './smooth.js';
 import { flatten } from './spikes.js';
 import { thicken } from './thicken.js';
+import { tidy } from './thin.js';
 import { write } from './write.js';
 
 export const DEFAULTS = {
   unit: null, // for files that don't say: mm, cm, m, in, ft or um
   scale: 1, // times this, for a file whose size is simply wrong
-  weld: 0.001, // mm
+  weld: 0.001, // mm; edges closer together than this are one crack, and get joined
+  trim: false, // cut the teeth off ragged edges before closing them
   specks: 0.01, // drop pieces smaller than this share of the main one
   spikes: true, // lay points flat that shoot out of the surface
   inner: true, // take out solids inside other solids, and join ones that run into each other
@@ -35,7 +39,9 @@ export const DEFAULTS = {
   stitch: true, // join edges that face each other, and trim second passes over the same surface
   mirror: true, // fill wide holes with a copy of the other side, if both sides match. Needs `round`
   rebuild: false, // wrap it in a new skin, for a surface that cuts through itself
-  smooth: '', // light or strong; the edges stay
+  ripples: false, // look for even waves the scanner left, and take them out
+  smooth: '', // light, strong, or auto for as much as each place needs; the edges stay
+  thin: false, // tidy up needles and other very thin triangles
   target: 0, // triangles to reduce to; 0 keeps them all
   thicken: 0, // mm; walls thinner than this are made this thick
   pockets: '', // what to do with sealed spaces inside: fill, drain, or leave them
@@ -183,8 +189,14 @@ async function repair(file, options, tell, simplify) {
   const uncut = bounds(v, f).size;
 
   tell('Closing cracks', 0.2);
-  const rims = fix.weldRims(v, f, o.weld);
-  const short = fix.collapseShort(v, rims.f, o.weld);
+  const rims = fix.weldRims(v, f, Math.min(o.weld, 0.001));
+  if (o.weld > 0.001) { // as wide as they asked for
+    const c = fix.joinCracks(v, rims.f, o.weld);
+    v = c.v;
+    rims.f = c.f;
+    rims.welded += c.joined;
+  }
+  const short = fix.collapseShort(v, rims.f, Math.min(o.weld, 0.001));
   const said = [];
   if (merged && file.kind === 'stl') said.push('Joined the triangles. STL stores each one on its own.');
   if (rims.welded) said.push(`Closed cracks by joining ${many(rims.welded, 'corner')} that almost touched.`);
@@ -353,6 +365,7 @@ async function repair(file, options, tell, simplify) {
       grew = true;
     }
   }
+  let trims = 0;
   for (let round = 0; round < 4; round++) {
     const t = settle();
     if (round === 0 && tangle.removed) { // loose flaps can stick out, so removing them may change the size
@@ -378,6 +391,16 @@ async function repair(file, options, tell, simplify) {
     }
     facing.agreed += t.agreed;
     facing.turned += t.turned;
+    if (round === 0 && o.trim) {
+      const t = trimEdges(v, f, (ids) => !flat(null, ids));
+      if (t.trimmed) {
+        trims = t.trimmed;
+        ({ v, f } = fix.compact(t.v, t.f));
+        settle();
+        wanted = bounds(v, f).size;
+        grew = true;
+      }
+    }
     tell('Closing holes', 0.5 + 0.03 * round);
     if (!close(round === 0 ? holes : null)) break;
   }
@@ -454,6 +477,7 @@ async function repair(file, options, tell, simplify) {
   if (fused) step('Merged parts', `Made one solid of ${n(fused)} that ran into each other, without the ends inside.`);
   if (layers) step('Second passes', `Trimmed ${many(layers, 'layer')} that lay on top of the same surface, and kept the parts that fill its holes.${ghost > 0.05 ? ` The scanner had lost its place, by up to ${mm(ghost)} mm, so we moved ${layers === 1 ? 'it' : 'them'} back first.` : ''}`);
   if (copied) step('Mirrored', 'Both sides of it match, so what was missing on one side was copied from the other.');
+  if (o.trim) step('Edges', trims ? `Cut ${many(trims, 'ragged edge')} back to an even line.` : 'None were ragged.', trims > 0);
   if (joined) step('Gaps', `Joined ${many(joined, 'pair')} of edges that faced each other across a narrow gap.`);
   if (rebuilt) step('Overlaps', `Rebuilt ${many(rebuilt, 'triangle')} that cut through others or sat next to them.`);
 
@@ -474,16 +498,30 @@ async function repair(file, options, tell, simplify) {
   let traced = skin ? null : { v, f }; // the points where the scan had them, to tell its own triangles from ours
   const onFloor = (i) => floor !== null && Math.abs(v[3 * i + 2] - floor) <= ON;
   let rough = false; // smoothing was asked for and couldn't be done
-  if (STRENGTHS[o.smooth]) {
+  if (o.ripples) {
+    tell('Looking for ripples', 0.645);
+    const was = bounds(v, f).size;
+    let found = null;
+    const done = even(v, f, null, Math.max(...was), onFloor, (a, g) => { const c = calm(a, g); found = c?.found; return c ? c.v.map((x, i) => (onFloor((i / 3) | 0) ? a[i] : x)) : a; });
+    if (done?.most > 1e-4) {
+      v = done.moved;
+      const size = bounds(v, f).size;
+      if (size.some((x, k) => Math.abs(x - was[k]) > 0.01)) { grew = true; wanted = wanted.map((x, k) => x + size[k] - was[k]); }
+    }
+    step('Ripples', found && done ? `Took out ${found.map((w) => `waves ${mm(w.long)} mm apart and about ${mm(w.high)} mm high`).join(', and ')}. A pattern that belongs to the object can look the same, so check that nothing is missing.` : 'We found no even waves.', Boolean(found && done));
+  }
+  if (STRENGTHS[o.smooth] || o.smooth === 'auto') {
     tell('Smoothing', 0.65);
     const was = bounds(v, f).size;
-    const done = even(v, f, STRENGTHS[o.smooth], Math.max(...was), (i) => floor !== null && Math.abs(v[3 * i + 2] - floor) <= ON);
+    const auto = o.smooth === 'auto';
+    let noisy = 0;
+    const done = even(v, f, STRENGTHS[o.smooth], Math.max(...was), onFloor, auto ? (a, g, _, long, still) => { const r = suit(a, g, long, still); noisy = r.noisy; return r.v; } : smooth);
     if (done?.most > 1e-4) {
       v = done.moved;
       const size = bounds(v, f).size; // tips and corners get a little shorter, and that's meant
       const less = size.some((x, k) => Math.abs(x - was[k]) > Math.max(0.005 * was[k], 0.05));
       if (less) { grew = true; wanted = wanted.map((x, k) => x + size[k] - was[k]); }
-      step('Smoothing', `Evened out the surface and kept its edges. Half of it moved less than ${mm(done.typical)} mm, and nothing moved more than ${mm(done.most)} mm.${less ? ` It’s now ${size.map(mm).join(' × ')} mm, not ${was.map(mm).join(' × ')} mm.` : ''}`);
+      step('Smoothing', `${auto ? `${noisy > 0.01 ? `Found noise on ${Math.round(100 * noisy)}% of the surface, evened it out` : 'Found hardly any noise, so changed very little'}, and left clean detail alone.` : 'Evened out the surface and kept its edges.'} Half of it moved less than ${mm(done.typical)} mm, and nothing moved more than ${mm(done.most)} mm.${less ? ` It’s now ${size.map(mm).join(' × ')} mm, not ${was.map(mm).join(' × ')} mm.` : ''}`);
     } else {
       rough = !done;
       step('Smoothing', done ? 'It was already smooth.' : 'Left as it was, because smoothing would have made the surface cut through itself.', false);
@@ -523,6 +561,20 @@ async function repair(file, options, tell, simplify) {
     uncross();
     traced = null;
     step('Fewer triangles', `Went from ${n(from)} to ${n(f.length / 3)}.`);
+  }
+  if (o.thin) {
+    tell('Tidying thin triangles', 0.67);
+    const old = { v, f, traced, wanted, m: measure(v, f) };
+    const crossed = countCrossings(v, f, { seconds: 8 });
+    const t = tidy(v, f, 1e-4 * Math.max(...old.m.size));
+    if (t.now < t.was) {
+      ({ v, f } = fix.compact(v, t.f));
+      settle();
+      const m = measure(v, f);
+      const then = countCrossings(v, f, { seconds: 8 });
+      if (!crossed || !then || then.count > crossed.count || m.openEdges > old.m.openEdges || m.shells !== old.m.shells) { ({ v, f, traced, wanted } = old); t.now = t.was; } else traced = null;
+    }
+    step('Thin triangles', t.now < t.was ? `Tidied ${n(t.was - t.now)} of ${many(t.was, 'very thin triangle')}. The shape is the same.` : t.was ? `Left ${many(t.was, 'very thin triangle')}, because taking them out would change the shape.` : 'There were none.', t.now < t.was);
   }
   const notes = [];
   if (missed) notes.push(missed);
