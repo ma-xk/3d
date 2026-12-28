@@ -4,7 +4,7 @@
 // have to move, the best suggestions are tried out, and the winner is fitted
 // closely against the surface itself.
 import { finder } from './hollow.js';
-import { Edges, dot, next } from './mesh.js';
+import { Edges, bounds, dot, next } from './mesh.js';
 
 const dice = (seed) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -142,11 +142,11 @@ function describe({ p, n }, r) {
   return all;
 }
 
-function ready({ v, f }, h) {
+function ready({ v, f }, h, alone = true) { // without `alone`, someone has said where it goes
   const few = thinOut(v, f, h);
   const rim = new Set();
   for (const e of new Edges(f, v.length / 3).rims()) { rim.add(f[e]); rim.add(f[next(e)]); }
-  const m = { v, f, few, looks: describe(few, 6 * h), near: new Nearest(few.p, h), rim };
+  const m = { v, f, few, looks: alone ? describe(few, 6 * h) : null, near: new Nearest(few.p, h), rim };
   // Which of the few points are along an open edge.
   const at = [];
   for (const i of rim) at.push(v[3 * i], v[3 * i + 1], v[3 * i + 2]);
@@ -225,6 +225,12 @@ function solve(M) {
   return M.map((r, i) => r[n] / r[i]);
 }
 
+/** A turn by so much around a direction. */
+function around([i, j, k], a) {
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  return [c + i * i * (1 - c), i * j * (1 - c) - k * s, i * k * (1 - c) + j * s, i * j * (1 - c) + k * s, c + j * j * (1 - c), j * k * (1 - c) - i * s, i * k * (1 - c) - j * s, j * k * (1 - c) + i * s, c + k * k * (1 - c)];
+}
+
 /** One better move, from pairs of a place and where it should be: each {p, q, n, w}
  * pulls p toward the plane through q that faces n. */
 function nudge(pairs, mid, long) {
@@ -242,12 +248,7 @@ function nudge(pairs, mid, long) {
   if (!x) return null;
   const turn = [x[0] / long, x[1] / long, x[2] / long];
   const a = Math.hypot(...turn);
-  let R = STAY.R;
-  if (a > 1e-12) {
-    const [i, j, k] = turn.map((y) => y / a);
-    const [c, s] = [Math.cos(a), Math.sin(a)];
-    R = [c + i * i * (1 - c), i * j * (1 - c) - k * s, i * k * (1 - c) + j * s, i * j * (1 - c) + k * s, c + j * j * (1 - c), j * k * (1 - c) - i * s, i * k * (1 - c) - j * s, j * k * (1 - c) + i * s, c + k * k * (1 - c)];
-  }
+  const R = a > 1e-12 ? around(turn.map((y) => y / a), a) : STAY.R;
   const s = spin(R, mid);
   return { R, t: mid.map((y, k) => y - s[k] + x[3 + k]), by: a * long + Math.hypot(x[3], x[4], x[5]) };
 }
@@ -372,8 +373,8 @@ function step(pairs, m, long) {
 
 /** Puts scan b in one place and fits it to the surfaces there, then says how
  * closely they agree. Places that look alike from afar rarely do up close. */
-function inspect(all, moves, b, m, others, h, long, rounds = 14) {
-  const pts = all[b].pts.slice(0, 500);
+function inspect(all, moves, b, m, others, h, long, rounds = 14, count = 500) {
+  const pts = all[b].pts.slice(0, count);
   let reach = 1.5 * h;
   for (let r = 0; r < rounds; r++) {
     const s = step(touch(all, moves, b, m, others, reach, pts), m, long);
@@ -391,13 +392,13 @@ function inspect(all, moves, b, m, others, h, long, rounds = 14) {
 }
 
 /** Fits every scan closely to all the others at once. */
-function tighten(all, moves, first, h, long, tell, rounds = 30) {
+function tighten(all, moves, fixed, h, long, tell, rounds = 30) {
   let reach = h;
   for (let r = 0; r < rounds; r++) {
     tell(r / rounds);
     let most = 0;
     for (let i = 0; i < all.length; i++) {
-      if (!moves[i] || i === first) continue;
+      if (!moves[i] || fixed.has(i)) continue;
       const s = step(touch(all, moves, i, moves[i], moves.flatMap((m, j) => (m && j !== i ? [j] : [])), reach), moves[i], long);
       if (!s) continue;
       moves[i] = { R: s.R, t: s.t };
@@ -427,11 +428,11 @@ const CLOSELY = 0.32;
 
 /** Places every scan, one at a time: whichever fits best on everything that has been
  * placed so far, which says more than any one pair does. */
-function arrange({ all, near, links, h, long }, n, start, first) {
-  const moves = Array(n).fill(null);
+function arrange({ all, near, links, h, long }, n, start, first, known = null) {
+  const moves = known ? known.slice() : Array(n).fill(null);
   const sure = Array(n).fill(false);
   if (start) first = start.l.i;
-  moves[first] = STAY;
+  if (!known) moves[first] = STAY;
   sure[first] = true;
   const notes = [];
   const put = (b, good, placed) => { // says whether it fits
@@ -475,10 +476,11 @@ function arrange({ all, near, links, h, long }, n, start, first) {
 
 /** Where each scan goes so that they fit together. One of them
  * stays where it is. `moves` is null for a scan that fits nowhere, and `sure`
- * says which ones had only one good place to go. */
-export function align(scans, tell = () => {}) {
+ * says which ones had only one good place to go. `known` has moves for scans whose
+ * place is settled, so only the others are fitted, to them. */
+export function align(scans, tell = () => {}, known = null) {
   const random = dice(11);
-  const long = Math.max(...scans.map(({ v, f }) => { const [lo, hi] = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]]; for (const i of f) for (let k = 0; k < 3; k++) { const x = v[3 * i + k]; if (x < lo[k]) lo[k] = x; if (x > hi[k]) hi[k] = x; } return Math.max(...hi.map((x, k) => x - lo[k])); }));
+  const long = Math.max(...scans.map(({ v, f }) => Math.max(...bounds(v, f).size)));
   const sizes = scans.map((m) => area(m.v, m.f)).sort((a, b) => a - b);
   const h = Math.sqrt(sizes[sizes.length >> 1] / 2500);
   const n = scans.length;
@@ -486,6 +488,7 @@ export function align(scans, tell = () => {}) {
   const links = [];
   const many = (n * (n - 1)) / 2;
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    if (known?.[i] && known[j]) continue;
     tell(0.15 + 0.55 * (links.length / many));
     const ways = pair(all[i], all[j], h, long, random);
     links.push({ i, j, ways, good: ways[0]?.score ?? 0, next: ways[1]?.score ?? 0 });
@@ -497,17 +500,105 @@ export function align(scans, tell = () => {}) {
   const starts = links.flatMap((l) => l.ways.slice(0, 2).filter((m) => m.score > 0.08).map((m, k) => ({ l, m, lead: m.score - (k ? 0.5 * l.good : 0.5 * l.next) }))).sort((a, b) => b.lead - a.lead);
   let best = null;
   const turns = n === 2 ? 1 : 5;
-  for (let k = 0; k < Math.min(turns, starts.length); k++) {
+  if (known) best = arrange(some, n, null, known.findIndex(Boolean), known);
+  else for (let k = 0; k < Math.min(turns, starts.length); k++) {
     tell(0.7 + (0.2 * k) / turns);
     const one = arrange(some, n, n === 2 ? null : starts[k], starts[0]?.l.i ?? 0);
     if (!best || one.total > best.total) best = one;
     if (one.sure.every(Boolean)) break; // it can't get better than this
   }
   const { moves, sure, first, notes } = best || { moves: scans.map((_, i) => (i ? null : STAY)), sure: scans.map((_, i) => !i), first: 0, notes: [] };
-  tighten(near, moves, first, h, long, (x) => tell(0.9 + 0.1 * x));
+  tighten(near, moves, known ? new Set(known.flatMap((m, i) => (m ? [i] : []))) : new Set([first]), h, long, (x) => tell(0.9 + 0.1 * x));
   // How much they still disagree where they lie over each other.
   const d = [];
   moves.forEach((m, i) => { if (m) for (const x of touch(near, moves, i, m, moves.flatMap((o, j) => (o && j !== i ? [j] : [])), h)) d.push(x.d); });
   d.sort((x, y) => x - y);
   return { moves, sure, first, notes, typical: d[d.length >> 1] ?? 0, off: d[Math.floor(0.8 * d.length)] ?? 0 };
+}
+
+/** The turn and shift that bring points closest to where they should be. `pairs`
+ * holds [where, point]. Null if they are nearly in a line, since a scan could then
+ * still spin around it. (Horn's method.) */
+export function meet(pairs) {
+  const mids = [0, 1].map((s) => middle(pairs.flatMap((x) => x[s])));
+  const S = Array(9).fill(0);
+  for (const [q, p] of pairs) for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) S[3 * r + c] += (p[r] - mids[1][r]) * (q[c] - mids[0][c]);
+  for (const s of [0, 1]) { // how far they reach to the side of the longest line between two of them
+    const pts = pairs.map((x) => x[s]);
+    let [long, u, o] = [0, null, null];
+    for (const a of pts) for (const b of pts) { const d = a.map((x, k) => x - b[k]); const l = Math.hypot(...d); if (l > long) [long, u, o] = [l, d.map((x) => x / l), b]; }
+    if (!long || Math.max(...pts.map((p) => Math.hypot(...cross(p.map((x, k) => x - o[k]), u)))) < 0.05 * long) return null;
+  }
+  const [xx, xy, xz, yx, yy, yz, zx, zy, zz] = S;
+  let A = [[xx + yy + zz, yz - zy, zx - xz, xy - yx], [yz - zy, xx - yy - zz, xy + yx, zx + xz], [zx - xz, xy + yx, yy - xx - zz, yz + zy], [xy - yx, zx + xz, yz + zy, zz - xx - yy]];
+  let V = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+  for (let round = 0; round < 50; round++) { // Jacobi: turn it until only the diagonal is left
+    let most = 0;
+    for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) {
+      if (!A[i][j]) continue;
+      most = Math.max(most, Math.abs(A[i][j]) / (Math.abs(A[i][i]) + Math.abs(A[j][j]) + 1e-300));
+      const a = 0.5 * Math.atan2(2 * A[i][j], A[i][i] - A[j][j]);
+      const [c, s] = [Math.cos(a), Math.sin(a)];
+      const turn = (M) => M.map((row) => row.map((x, k) => (k === i ? c * x + s * row[j] : k === j ? c * row[j] - s * row[i] : x)));
+      const flip = (M) => M[0].map((_, k) => M.map((row) => row[k]));
+      A = flip(turn(flip(turn(A))));
+      V = turn(V);
+    }
+    if (most < 1e-15) break;
+  }
+  const best = [0, 1, 2, 3].reduce((a, b) => (A[b][b] > A[a][a] ? b : a));
+  const [w, x, y, z] = V.map((row) => row[best]);
+  const R = [w * w + x * x - y * y - z * z, 2 * (x * y - w * z), 2 * (x * z + w * y), 2 * (x * y + w * z), w * w - x * x + y * y - z * z, 2 * (y * z - w * x), 2 * (x * z - w * y), 2 * (y * z + w * x), w * w - x * x - y * y + z * z];
+  const s = spin(R, mids[1]);
+  return { R, t: mids[0].map((a, k) => a - s[k]) };
+}
+
+/** How far each point is from where it should be, after a move. */
+export const misses = (pairs, { R, t }) => pairs.map(([q, p]) => Math.hypot(...spin(R, p).map((x, k) => x + t[k] - q[k])));
+const usual = (d) => Math.sqrt(d.reduce((s, x) => s + x * x, 0) / d.length);
+
+/** Places scan b on the ones that have a move already, starting from pairs of
+ * matching points: [a place among the others, a place on b]. The others stay where
+ * they are. Null if the points are nearly in a line. `misses` says how far apart
+ * each pair was at best, and `fitted` if the surfaces settled it from there. */
+export function place(scans, moves, b, pairs) {
+  const m = meet(pairs);
+  if (!m) return null;
+  const off = misses(pairs, m);
+  const random = dice(11);
+  const others = moves.flatMap((x, i) => (x && i !== b ? [i] : []));
+  const sizes = scans.map((s) => area(s.v, s.f)).sort((x, y) => x - y);
+  const h = Math.sqrt(sizes[sizes.length >> 1] / 2500);
+  const all = scans.map((s, i) => (i === b || others.includes(i) ? ready(s, h, false) : null));
+  const long = Math.max(...bounds(scans[b].v, scans[b].f).size);
+  const whole = gather(all, moves, others, h);
+  const near = all.map((s, i) => s && close(s, i === b ? 20000 : 1, random));
+  // Clicks are a little off, so the surfaces have the last word, but they may only
+  // slide as far as the clicks could have been wrong. They can stop too early in a
+  // rut, so it starts from a few places around there too.
+  const slack = 1.5 * usual(off) + 1.5 * h;
+  const lap = new Set(touch(near, moves, b, m, others, 2 * h + usual(off)).map((x) => x.c));
+  const spread = near[b].pts;
+  near[b].pts = spread.filter((_, c) => lap.has(c)).slice(0, 1500);
+  if (near[b].pts.length < 60) near[b].pts = spread.slice(0, 1500);
+  const grade = (s) => ({ ...s, grade: s.fine - 0.5 * fit(whole, all[b], s, h).off });
+  const hub = middle(pairs.flatMap((x) => x[0]));
+  const wide = Math.max(...pairs.map(([q]) => Math.hypot(...q.map((x, k) => x - hub[k]))));
+  const jog = () => {
+    const by = 2 * (usual(off) + 0.5 * h);
+    const some = [0, 1, 2].map(() => random() - 0.5);
+    const l = Math.hypot(...some) || 1;
+    const R = around(some.map((x) => x / l), ((random() - 0.5) * by) / wide);
+    const o = spin(R, hub);
+    return follow({ R, t: hub.map((x, k) => x - o[k] + (random() - 0.5) * by) }, m);
+  };
+  const tries = [m, settle(whole, all[b], m, h, long), ...Array.from({ length: 6 }, jog)]
+    .map((from) => grade(inspect(near, moves, b, from, others, h, long, 20, 1500)))
+    .map((s) => ({ ...s, miss: usual(misses(pairs, s)) })).filter((s) => s.fine > 0.1 && s.miss < slack);
+  // Where the shape could slide, many places fit as well, and the clicks decide.
+  const top = Math.max(...tries.map((s) => s.grade));
+  const best = tries.filter((s) => s.grade > top - 0.1).sort((x, y) => x.miss - y.miss)[0] || m;
+  near[b].pts = spread.slice(0, 2500);
+  const d = touch(near, moves, b, best, others, h).map((x) => x.d).sort((x, y) => x - y);
+  return { move: { R: best.R, t: best.t }, misses: off, fitted: best !== m, fine: best.fine ?? 0, typical: d[d.length >> 1] ?? 0, off: d[Math.floor(0.8 * d.length)] ?? 0 };
 }

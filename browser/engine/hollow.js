@@ -283,26 +283,20 @@ export function drill(v, f, outer, spot, wide) {
   return { v: V, f: F, outer: one.f.length / 3 };
 }
 
-/** Hollows a closed model. `holes` is how many drain holes to put in each room,
- * `wide` how big. They go at the bottom, where they show least, if they fit there. */
-export function hollow(v, f, { wall, holes = 0, wide = 4, at = null }, tell = () => {}) {
-  const inside = cavity(v, f, wall);
-  if (!inside) return null;
-  tell(0.6);
-  const box = bounds(v, f);
+/** Drills from the outside of a closed model into the rooms inside it. The first
+ * `outer` triangles are the outside, and `inside` holds the rooms, which come after
+ * them in v and f. A hole goes through the wall where it is at most `most` thick,
+ * and at the bottom if it fits there. Returns how many it made, and a point of each
+ * room that none fits into. */
+export function vent(v, f, outer, inside, { holes, wide, most, at = null }) {
+  const own = v.length / 3 - inside.v.length / 3;
+  const face = f.slice(0, 3 * outer);
+  const box = bounds(v, face);
   const long = Math.max(...box.size);
-  let V = new Float64Array(v.length + inside.v.length);
-  V.set(v); V.set(inside.v, v.length);
-  let F = new Uint32Array(f.length + inside.f.length);
-  F.set(f); F.set(inside.f.map((a) => a + v.length / 3), f.length);
-  let outer = f.length / 3;
-  const done = { v: V, f: F, volume: inside.volume, rooms: inside.rooms, holes: 0, sealed: 0, spots: [] };
-  if (!holes) return done;
-
   const parts = shells(inside.f, inside.v.length / 3);
-  const skin = finder(v, f);
+  const skin = finder(v, face);
   const lining = finder(inside.v, inside.f);
-  const sealed = []; // a point of each room that no hole fits into
+  const done = { v, f, outer, holes: 0, spots: [], sealed: [] };
   for (let room = 0; room < parts.n; room++) {
     const mine = [];
     for (let t = 0; t < parts.of.length; t++) if (parts.of[t] === room) mine.push(t);
@@ -312,9 +306,9 @@ export function hollow(v, f, { wall, holes = 0, wide = 4, at = null }, tell = ()
       const t = 3 * mine[Math.floor(i)];
       const c = [0, 1, 2].map((k) => (inside.v[3 * inside.f[t] + k] + inside.v[3 * inside.f[t + 1] + k] + inside.v[3 * inside.f[t + 2] + k]) / 3);
       const q = skin(...c);
-      if (q.d > 1.5 * wall) continue;
+      if (q.d > most || !q.d) continue;
       const n = [q.x - c[0], q.y - c[1], q.z - c[2]].map((x) => x / q.d); // out through the wall
-      spots.push({ c, p: [q.x, q.y, q.z], n, cost: (q.z - box.lo[2]) / long + 0.6 * (1 + n[2]) });
+      spots.push({ c, p: [q.x, q.y, q.z], n, cost: (q.z - box.lo[2]) / long + 0.6 * (1 + n[2]) + (most === Infinity ? (2 * q.d) / long : 0) });
     }
     const [u, w] = [0, 1].map((k) => (s) => across(s.n)[k]);
     const fits = (s) => { // is the wall even, a little way out from the hole all round?
@@ -336,17 +330,36 @@ export function hollow(v, f, { wall, holes = 0, wide = 4, at = null }, tell = ()
       for (const [, s] of list) {
         if (!fits(s)) continue;
         if (tries++ > 40) break;
-        const g = drillAt(V, F, outer, s, wide);
+        const g = drillAt(done.v, done.f, done.outer, s, wide);
         if (!g) continue;
-        ({ v: V, f: F, outer } = g);
+        Object.assign(done, g);
         placed.push(s);
         break;
       }
     }
-    if (!placed.length) sealed.push(v.length / 3 + inside.f[3 * mine[0]]);
+    if (!placed.length) done.sealed.push(own + inside.f[3 * mine[0]]);
     done.holes += placed.length;
     done.spots.push(...placed.map((s) => ({ p: s.p, n: s.n })));
   }
+  return done;
+}
+
+/** Hollows a closed model. `holes` is how many drain holes to put in each room,
+ * `wide` how big. They go at the bottom, where they show least, if they fit there. */
+export function hollow(v, f, { wall, holes = 0, wide = 4, at = null }, tell = () => {}) {
+  const inside = cavity(v, f, wall);
+  if (!inside) return null;
+  tell(0.6);
+  let V = new Float64Array(v.length + inside.v.length);
+  V.set(v); V.set(inside.v, v.length);
+  let F = new Uint32Array(f.length + inside.f.length);
+  F.set(f); F.set(inside.f.map((a) => a + v.length / 3), f.length);
+  const done = { v: V, f: F, volume: inside.volume, rooms: inside.rooms, holes: 0, sealed: 0, spots: [] };
+  if (!holes) return done;
+  const { sealed, ...made } = vent(V, F, f.length / 3, inside, { holes, wide, most: 1.5 * wall, at });
+  ({ v: V, f: F } = made);
+  done.holes = made.holes;
+  done.spots = made.spots;
   if (sealed.length) { // leave those solid: whatever got shut in could never come out
     const now = shells(F, V.length / 3);
     const shut = new Set();

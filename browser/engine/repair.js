@@ -166,14 +166,17 @@ export function dropBad(f) {
   return { f: h, broken: (f.length - g.length) / 3, repeats: (g.length - h.length) / 3 };
 }
 
-/** Removes pieces with fewer triangles than `share` of the largest piece. */
-export function dropSmallShells(v, f, share) {
+/** Removes pieces with fewer triangles than `share` of the largest piece, except
+ * the ones that `spare()` names. */
+export function dropSmallShells(v, f, share, spare = () => []) {
   const parts = shells(f, v.length / 3);
   const limit = Math.ceil(share * parts.size.reduce((a, b) => Math.max(a, b), 0));
-  const small = parts.size.filter((n) => n < limit);
+  const gone = Uint8Array.from(parts.size, (n) => (n < limit ? 1 : 0));
+  if (gone.includes(1)) for (const s of spare()) gone[s] = 0;
+  const small = parts.size.filter((_, s) => gone[s]);
   if (!small.length) return { f, removed: 0, triangles: 0, kept: parts.n, limit };
   return {
-    f: keepFaces(f, (t) => parts.of[t] === undefined || parts.size[parts.of[t]] >= limit),
+    f: keepFaces(f, (t) => !gone[parts.of[t]]),
     removed: small.length, triangles: small.reduce((a, b) => a + b, 0), kept: parts.n - small.length, limit,
   };
 }

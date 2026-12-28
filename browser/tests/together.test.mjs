@@ -60,7 +60,10 @@ test('the first scan stays the way it was', () => {
 
 test('scans of different things are refused, and a stranger is left out of a pair that fits', () => {
   const other = scanIt(lump(77, [50, 22, 15]), 'flipped', 2).scans[0];
-  assert.throws(() => combine([file(scans[0], 'a'), file(other, 'b')]), /couldn’t find where these two scans fit/);
+  const two = combine([file(scans[0], 'a'), file(other, 'b')]);
+  assert.match(two.trouble, /couldn’t find where these two scans fit/);
+  assert.deepEqual(two.placed.map((p) => p.used), [true, false]);
+  assert.equal(two.f, scans[0].f, 'the first one stays as it was');
   const r = combine([file(scans[0], 'a'), file(other, 'stranger'), file(scans[1], 'b')]);
   assert.deepEqual(r.placed.map((p) => p.used), [true, false, true]);
 });

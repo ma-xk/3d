@@ -1207,5 +1207,185 @@
   "unready": 0,
   "model": 0.74182,
   "volume": 1.53977
+ },
+ "byhand/brick few": {
+  "clicks": 1.84525,
+  "off": 1.41465,
+  "wrong": 0.28571,
+  "worse": 0.14286
+ },
+ "byhand/brick flipped": {
+  "clicks": 1.8148,
+  "off": 0.28471,
+  "wrong": 0,
+  "worse": 0
+ },
+ "byhand/brick views": {
+  "clicks": 1.67901,
+  "off": 0.14595,
+  "wrong": 0.1,
+  "worse": 0
+ },
+ "byhand/egg few": {
+  "clicks": 3.07043,
+  "off": 0.42937,
+  "wrong": 0.125,
+  "worse": 0
+ },
+ "byhand/egg flipped": {
+  "clicks": 1.36009,
+  "off": 0.0654,
+  "wrong": 0,
+  "worse": 0
+ },
+ "byhand/egg views": {
+  "clicks": 1.6722,
+  "off": 0.19409,
+  "wrong": 0,
+  "worse": 0.08333
+ },
+ "byhand/horseshoe few": {
+  "clicks": 1.46515,
+  "off": 0.37151,
+  "wrong": 0.125,
+  "worse": 0
+ },
+ "byhand/horseshoe flipped": {
+  "clicks": 0.91426,
+  "off": 0.08337,
+  "wrong": 0,
+  "worse": 0
+ },
+ "byhand/horseshoe views": {
+  "clicks": 1.41451,
+  "off": 0.08592,
+  "wrong": 0,
+  "worse": 0
+ },
+ "byhand/mask few": {
+  "clicks": 2.69027,
+  "off": 0.13114,
+  "wrong": 0,
+  "worse": 0
+ },
+ "byhand/mask flipped": {
+  "clicks": 1.60999,
+  "off": 0.09866,
+  "wrong": 0,
+  "worse": 0
+ },
+ "byhand/mask views": {
+  "clicks": 2.23407,
+  "off": 1.09122,
+  "wrong": 0.27273,
+  "worse": 0.09091
+ },
+ "byhand/pot few": {
+  "clicks": 3.17226,
+  "off": 0.61351,
+  "wrong": 0.375,
+  "worse": 0
+ },
+ "byhand/pot flipped": {
+  "clicks": 1.89694,
+  "off": 0.20835,
+  "wrong": 0,
+  "worse": 0
+ },
+ "byhand/pot views": {
+  "clicks": 1.70809,
+  "off": 0.36841,
+  "wrong": 0.08333,
+  "worse": 0
+ },
+ "byhand/rat few": {
+  "clicks": 2.11071,
+  "off": 0.34499,
+  "wrong": 0.125,
+  "worse": 0
+ },
+ "byhand/rat flipped": {
+  "clicks": 1.72793,
+  "off": 0.06368,
+  "wrong": 0,
+  "worse": 0
+ },
+ "byhand/rat views": {
+  "clicks": 1.77357,
+  "off": 0.02803,
+  "wrong": 0,
+  "worse": 0
+ },
+ "byhand/sherd few": {
+  "clicks": 4.28811,
+  "off": 4.67604,
+  "wrong": 0.75,
+  "worse": 0.25
+ },
+ "byhand/sherd flipped": {
+  "clicks": 2.28497,
+  "off": 0.11889,
+  "wrong": 0,
+  "worse": 0
+ },
+ "byhand/sherd views": {
+  "clicks": 2.20715,
+  "off": 1.5913,
+  "wrong": 0.41667,
+  "worse": 0
+ },
+ "byhand/skull few": {
+  "clicks": 1.28863,
+  "off": 0.0684,
+  "wrong": 0,
+  "worse": 0
+ },
+ "byhand/skull flipped": {
+  "clicks": 1.48375,
+  "off": 0.07059,
+  "wrong": 0,
+  "worse": 0
+ },
+ "byhand/skull views": {
+  "clicks": 1.7208,
+  "off": 0.06363,
+  "wrong": 0,
+  "worse": 0
+ },
+ "byhand/steps few": {
+  "clicks": 1.69541,
+  "off": 1.00102,
+  "wrong": 0.5,
+  "worse": 0.16667
+ },
+ "byhand/steps flipped": {
+  "clicks": 2.13655,
+  "off": 0.71791,
+  "wrong": 0.25,
+  "worse": 0
+ },
+ "byhand/steps views": {
+  "clicks": 1.25806,
+  "off": 0.68413,
+  "wrong": 0.16667,
+  "worse": 0.16667
+ },
+ "byhand/vase few": {
+  "clicks": 2.53069,
+  "off": 0.0415,
+  "wrong": 0,
+  "worse": 0
+ },
+ "byhand/vase flipped": {
+  "clicks": 1.24046,
+  "off": 0.07999,
+  "wrong": 0,
+  "worse": 0
+ },
+ "byhand/vase views": {
+  "clicks": 1.61806,
+  "off": 0.01479,
+  "wrong": 0,
+  "worse": 0
  }
 }

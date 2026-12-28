@@ -32,6 +32,12 @@ kept in the 3MF (as the 3MF materials extension has it) or in an OBJ with a colo
 its color from around it. Compare paints the model by how far it is from the scan, and Select picks a part with a brush or
 a lasso to smooth or delete. Several scans of the same object, opened together, are fitted to each other whichever way each
 one lay, and blended into one; it leaves out a scan that doesn't fit and says when more than one position would do.
+A scan that doesn't fit, or went in the wrong place, can be lined up by hand: click three or more matching spots on it and
+on the others, and the surfaces do the fine fitting. Sealed spaces inside a model, which would trap resin or powder, are
+pointed out and can be filled in or given drain holes. Say whether the printer uses filament, resin or powder and the wall
+and drain settings start from common values for it; give the size of its bed and it says whether the model fits, and offers
+to shrink it if not. The printer is remembered on the device. Save project puts the scans and every choice in one
+`.scanmender` file on the device (a ZIP inside), and opening that file carries on where it left off.
 Reducing triangles uses [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), in
 `browser/vendor/`.
 
@@ -50,10 +56,10 @@ node tests/real/punch.mjs                           # cuts holes where the surfa
 ```
 
 `browser/tests/score/` grades the engine instead of passing or failing it: it damages, colors, hollows and thickens shapes whose
-right answer is known, scans them from several sides and puts the scans back together, and measures how far off each result is. Lower is better, and `best.json` holds the numbers to beat.
+right answer is known, scans them from several sides and puts the scans back together, by itself and from roughly clicked points, and measures how far off each result is. Lower is better, and `best.json` holds the numbers to beat.
 
 ```bash
-node tests/score/score.mjs                          # every part; add color, damage, walls, thicker or together for just one
+node tests/score/score.mjs                          # every part; add color, damage, walls, thicker, together or byhand for just one
 node tests/score/score.mjs walls --keep             # makes this run the one to beat
 ```
 

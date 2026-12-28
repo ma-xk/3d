@@ -4,8 +4,9 @@ import { findFloor, turnUp } from './engine/cut.js';
 import { bounds, containers, firstFaces, measure, shellVolumes, shells } from './engine/mesh.js';
 import { ReadError, UNITS, read } from './engine/read.js';
 import { partTwins, shareCorners } from './engine/repair.js';
-import { combine } from './engine/combine.js';
+import { beside, byHand, combine } from './engine/combine.js';
 import { compare } from './engine/compare.js';
+import { pack, unpack as openProject } from './engine/project.js';
 import { bands, thickness } from './engine/thick.js';
 import { MeshoptSimplifier } from './vendor/meshopt_simplifier.js';
 import { writeSTL } from './engine/write.js';
@@ -13,7 +14,7 @@ import { colorOBJ, repaint, skin } from './engine/paint.js';
 import { unzip } from './engine/zip.js';
 
 let file = null;
-let scans = []; // each file that was opened, when one scan is made of several
+let scans = []; // each file that was opened, when one scan is made of several, with the page's `id` for it
 let last = null; // the finished mesh
 
 /** Opens the pictures, so that colors can be read off them. */
@@ -104,6 +105,18 @@ function matched(unit, up, scale) {
   return show(m, { rims: new Float32Array(0), low: b.lo, size: b.size }, { skin: { v: Float32Array.from(m.v), f: Uint32Array.from(m.f), rgb: rgb.slice(), uv: null, parts: [{ image: -1, from: 0, n: m.f.length }] }, always: true });
 }
 
+/** Shows a scan that was just opened, or put together. */
+function present(job, trouble = '', project = null) {
+  file.size = bounds(file.v, file.f).size;
+  const unit = file.unit || guess(file.size);
+  const mesh = prepare(file, unit);
+  const m = inspect(mesh);
+  const real = prepare(file, 'mm'); // as the file has it, whatever the unit turns out to be
+  file.floor = findFloor(real.v, real.f, m.rims.map((x) => x / UNITS[unit]));
+  const picture = file.stack ? matched(unit) : show(mesh, m, file.paint ? { skin: skin(mesh.v, mesh.f, repaint(mesh, file.paint, mesh)) } : {});
+  postMessage({ job, opened: { size: file.size, unit, told: file.told ?? Boolean(file.unit), notes: file.notes, trouble: trouble || file.trouble || '', ids: scans.map((s) => s.id), project, scans: file.placed || [{ name: file.name, used: true, sure: true }], before: light(m), ground: Boolean(file.floor?.sure), picture, images: file.paint && file.paint.images.map(({ bytes, type }) => ({ bytes, type })) } }, [picture.v.buffer, picture.f.buffer, ...buffers(picture.skin)]);
+}
+
 onmessage = async ({ data }) => {
   const { job } = data;
   try {
@@ -112,32 +125,62 @@ onmessage = async ({ data }) => {
       last = null;
       const next = data.keep ? scans.filter((_, i) => data.keep.includes(i)) : [];
       const had = data.keep ? file : null;
+      const old = had?.laid && { ...had.laid, moves: had.laid.moves.filter((_, i) => data.keep.includes(i)), sure: had.laid.sure.filter((_, i) => data.keep.includes(i)), hand: had.laid.hand.filter((_, i) => data.keep.includes(i)) };
+      let laid = old?.hand.some(Boolean) && old.moves.some(Boolean) ? old : null; // whoever placed one by hand wants it to stay there
       let trouble = '';
+      let project = null;
+      let { files } = data;
+      if (files.length === 1 && /\.scanmender$/i.test(files[0].name)) {
+        const p = await openProject(files[0].bytes);
+        files = p.scans.map((one, k) => ({ ...one, id: `${files[0].id}.${k}` }));
+        laid = p.laid;
+        project = { name: p.name, choices: p.choices, parts: p.parts, sources: files.map(({ id, name, bytes, beside: with_ }) => ({ id, name, file: new Blob([bytes]), beside: with_.map(([n, b]) => [n, new Blob([b])]) })) };
+      }
       try {
-        for (const one of data.files) {
-          const [name, bytes, beside] = /\.zip$/i.test(one.name) ? await unpack(one.name, one.bytes) : [one.name, one.bytes, one.beside];
-          const got = { ...(await read(name, bytes, beside)), name: one.name.replace(/\.\w+$/, '') };
+        for (const one of files) {
+          const [name, bytes, more] = /\.zip$/i.test(one.name) ? await unpack(one.name, one.bytes) : [one.name, one.bytes, one.beside];
+          const got = { ...(await read(name, bytes, more)), name: one.name.replace(/\.\w+$/, ''), id: one.id };
           if (got.paint) {
             postMessage({ job, progress: 'Reading the colors', done: 0.03 });
             try { await develop(got.paint); } catch { got.paint = null; got.notes.push('The scan’s picture couldn’t be opened, so its colors are left out.'); }
           }
           next.push(got);
         }
-        file = next.length > 1 ? { ...combine(next, (progress, done) => postMessage({ job, progress, done })), name: next[0].name } : next[0];
+        file = next.length > 1 ? { ...combine(next, (progress, done) => postMessage({ job, progress, done }), laid), name: next[0].name } : next[0];
         scans = next;
       } catch (e) { // show what there was before, or the first scan on its own
         if (!(e instanceof ReadError) || !(had || next.length)) throw e;
         trouble = e.message;
         if (!had) { file = next[0]; scans = [next[0]]; }
       }
-      file.size = bounds(file.v, file.f).size;
-      const unit = file.unit || guess(file.size);
-      const mesh = prepare(file, unit);
-      const m = inspect(mesh);
-      const real = prepare(file, 'mm'); // as the file has it, whatever the unit turns out to be
-      file.floor = findFloor(real.v, real.f, m.rims.map((x) => x / UNITS[unit]));
-      const picture = file.stack ? matched(unit) : show(mesh, m, file.paint ? { skin: skin(mesh.v, mesh.f, repaint(mesh, file.paint, mesh)) } : {});
-      postMessage({ job, opened: { size: file.size, unit, told: file.told ?? Boolean(file.unit), notes: file.notes, trouble, scans: file.placed || [{ name: file.name, used: true, sure: true }], before: light(m), ground: Boolean(file.floor?.sure), picture, images: file.paint && file.paint.images.map(({ bytes, type }) => ({ bytes, type })) } }, [picture.v.buffer, picture.f.buffer, ...buffers(picture.skin)]);
+      present(job, trouble, project);
+      return;
+    }
+    if (data.beside !== undefined) { // two pictures to click matching points on
+      const two = beside(scans, file.laid, data.beside).map(({ v, f, rgb }) => {
+        const b = bounds(v, f);
+        const at = Float32Array.from(v);
+        return show({ v: at, f }, { rims: new Float32Array(0), low: b.lo, size: b.size }, { skin: { v: at.slice(), f: f.slice(), rgb, uv: null, parts: [{ image: -1, from: 0, n: f.length }] }, always: true });
+      });
+      postMessage({ job, beside: { which: data.beside, two } }, two.flatMap((x) => [x.v.buffer, x.f.buffer, ...buffers(x.skin)]));
+      return;
+    }
+    if (data.pins) { // and those points
+      try {
+        file = { ...byHand(scans, file.laid, data.pins.which, data.pins.pairs, (progress, done) => postMessage({ job, progress, done })), name: scans[0].name };
+      } catch (e) {
+        if (!(e instanceof ReadError)) throw e;
+        postMessage({ job, unpinned: e.message });
+        return;
+      }
+      last = null;
+      present(job);
+      return;
+    }
+    if (data.pack) { // the scans as they were opened, in the order they are in here
+      const by = new Map(data.pack.files.map((x) => [x.id, x]));
+      const bytes = await pack({ ...data.pack, scans: scans.map((s) => by.get(s.id)), laid: scans.length > 1 ? file.laid : null });
+      postMessage({ job, packed: bytes }, [bytes.buffer]);
       return;
     }
     if (data.floor) {

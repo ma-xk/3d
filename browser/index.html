@@ -78,8 +78,12 @@
       <details><summary>Can I check a measurement before I print?</summary><p>Yes. Press Measure, then click two points on the model. It shows the straight distance between them in millimeters.</p></details>
       <details><summary>Will thin parts print?</summary><p>Press Wall thickness and the parts thinner than 1 mm turn purple. You can change the limit to suit your printer, and point at any spot to see how thick it is there. To fix them, open Walls and tick “Make thin walls at least”. The thin parts move outward and the rest stays put.</p></details>
       <details><summary>Can it hollow a model out to save resin?</summary><p>Yes. Open Walls and tick “Hollow it out”. You choose how thick to leave the walls and how many drain holes to make, so resin or powder can get out. Press See inside to look at the result. It only works once every hole is closed.</p></details>
+      <details><summary>What is a sealed space?</summary><p>A hollow inside the model with no way out. Resin or powder would be trapped in there. Scanmender finds them, tells you how much they hold, and can fill them in or drill drain holes to them. Printing with filament, they don’t matter.</p></details>
+      <details><summary>Does it know my printer?</summary><p>Tell it whether you print with filament, resin or powder and how big your printer is, under Your printer. It sets the wall and drain hole sizes to common starting points and says if the model doesn’t fit. Your printer’s own guide has the exact numbers.</p></details>
+      <details><summary>Can I save my work and come back to it?</summary><p>Yes. Press Save project. You get one file with your scans and every choice you made, and it stays on your device. Open it here later to carry on. Nothing is kept on our side, so keep the file.</p></details>
       <details><summary>What if my scan is torn, doubled, or missing a side?</summary><p>Scanmender joins edges that face each other across a gap, and trims a second pass that didn’t line up. If the thing is the same on both sides, it copies what’s missing from the other side. If the surface still cuts through itself, you can have it rebuilt from scratch. It always tells you how much of the surface it made up.</p></details>
       <details><summary>Can I combine two scans of the same object?</summary><p>Yes. Open them together, or open one and press “Add another scan of it”. Scanmender works out how they fit, whichever way each was lying, takes off the table if it finds one, and blends them into one model. It works best with two or three scans that each go all the way round. Single views from one side share less, so they can end up left out or in the wrong place. Perfectly round or even shapes can fit in more than one way, and it tells you when that happens.</p></details>
+      <details><summary>What if two scans don’t line up?</summary><p>Press “Line up” next to the scan and click the same three or more spots on both, like a nose, an ear and a chipped edge. You don’t have to be exact. Scanmender starts from your points and fits the surfaces closely from there. If the scans hardly overlap, your points decide.</p></details>
       <details><summary>Can I fix just one part of it?</summary><p>Yes. Press Select, then brush over a part or draw around it. You can smooth it, or delete it and have the gap closed. Undo brings it back.</p></details>
       <details><summary>How do I know what it changed?</summary><p>Press Compare. The model turns brown where it stands out from your scan and teal where it’s sunk in, with the distance in millimeters. Gray parts had no scan to compare with.</p></details>
       <details><summary>Can it smooth out a bumpy scan?</summary><p>Yes, if you ask it to. Smoothing evens out small bumps, keeps sharp edges sharp, and tells you the furthest anything moved. It’s off until you turn it on.</p></details>
@@ -88,7 +92,7 @@
       <details><summary>How big can a scan be?</summary><p>That depends on your device’s memory. On a desktop Mac, half of our test scans took under five seconds, and the biggest, with 2.8 million triangles, took about 40.</p></details>
       <details><summary>What if my file has no units?</summary><p>STL, OBJ and PLY files don’t say. Scanmender makes its best guess, shows you the size in millimeters and lets you change it. If you know how long one part really is, measure that part, type its length, and the whole scan is resized to match.</p></details>
       <details><summary>Has it been tested on real scans?</summary><p>Yes, on 36 that other people made with phones, cameras and scanners. With every hole closed, 33 came out ready and three didn’t. We haven’t printed any of them yet. <a href="https://github.com/ma-xk/3d/blob/browser/browser/tests/real/RESULTS.md">See every result, failures included</a>.</p></details>
-      <details><summary>Will it definitely print?</summary><p>No program can promise that. It can show you where walls are thin, but supports and whether it fits your printer are up to you and your slicer.</p></details>
+      <details><summary>Will it definitely print?</summary><p>No program can promise that. It can show you where walls are thin and whether it fits your printer, but supports are up to you and your slicer.</p></details>
       <details><summary>Does it keep color or texture?</summary><p>Yes, if the scan has them. The 3MF keeps the picture or the colors from your scan, and new surface takes its color from around it. Slicers differ in what they show, so there’s a color OBJ too. If your OBJ came with an MTL file and pictures, open them together, or open the ZIP they came in. An STL can’t hold color.</p></details>
     </div>
   </section>
@@ -108,8 +112,11 @@
       <div id="ground" hidden><p>It looks like the ground or a table was scanned too.</p><button id="offground" class="main">Slice it off</button></div>
       <button id="closeall" class="main" hidden>Close every hole</button>
       <div id="renew" hidden><p>The surface cuts through itself, and patching it didn’t help. We can wrap it in a new one. Very fine detail gets softer.</p><button id="rewrap" class="main">Rebuild the surface</button></div>
+      <div id="trapped" hidden><p id="trappedwhy"></p><p class="acts"><button id="fillin" class="main">Fill it in</button> <button id="letout" class="plain">Add drain holes</button> <button id="showit" class="link">Show me</button></p></div>
+      <button id="shrink" class="plain" hidden></button>
       <a id="download" class="main"></a>
-      <p class="also"><button id="stl" class="link">Get an STL</button> <button id="obj" class="link" hidden>Get a color OBJ</button> <button id="pdf" class="link">Save a report (PDF)</button></p>
+      <p class="also"><button id="stl" class="link">Get an STL</button> <button id="obj" class="link" hidden>Get a color OBJ</button> <button id="pdf" class="link">Save a report (PDF)</button> <button id="keep" class="link">Save project</button></p>
+      <p id="keepnote" class="small" hidden></p>
       <p id="stlnote" class="small" hidden>An STL can’t say what its units are. If your slicer asks, it’s in millimeters.</p>
       <p id="objnote" class="small" hidden>Use this if your slicer doesn’t show the 3MF’s colors. It has one color for each point, so a picture’s finest detail is lost. It’s in millimeters.</p>
     </div>
@@ -170,6 +177,19 @@
         <label for="drainwide">Each <input type="number" id="drainwide" value="4" min="1" step="any"> mm across</label>
         <p id="wallnote" class="small" hidden></p>
       </details>
+      <details id="pocketbox" hidden>
+        <summary>Sealed spaces inside <span id="pocketcount"></span></summary>
+        <label for="pockets">What to do</label>
+        <select id="pockets"><option value="">leave them</option><option value="fill">fill them in</option><option value="drain">add drain holes</option></select>
+        <p id="pocketnote" class="small"></p>
+      </details>
+      <details id="printbox">
+        <summary>Your printer <span id="printer">not set</span></summary>
+        <label for="process">It prints with <select id="process"><option value="">anything</option><option value="filament">filament</option><option value="resin">resin</option><option value="powder">powder</option></select></label>
+        <p id="processnote" class="small" hidden></p>
+        <p id="room">It has room for <input type="number" id="roomx" min="0" step="any" aria-label="Width in millimeters"> × <input type="number" id="roomy" min="0" step="any" aria-label="Depth in millimeters"> × <input type="number" id="roomz" min="0" step="any" aria-label="Height in millimeters"> mm</p>
+        <p class="small">Width, depth and height. We’ll say if something doesn’t fit. This is remembered on this device.</p>
+      </details>
       <details id="extras">
         <summary>More options</summary>
         <label><input type="checkbox" id="specks" checked> Remove loose specks</label>
@@ -179,7 +199,7 @@
         <label><input type="checkbox" id="fewer"> Reduce to <input type="number" id="target" value="200000" min="100" step="1000" aria-label="Triangles to reduce to"> triangles</label>
       </details>
     </form>
-    <button id="another" class="link">Open another scan</button>
+    <button id="another" class="link">Open another scan or project</button>
   </div>
 </section>
 <section id="stage" aria-label="3D view">
@@ -207,16 +227,22 @@
   </form>
   <p id="tools" hidden><button id="measure" class="plain" aria-pressed="false">Measure</button> <button id="select" class="plain" aria-pressed="false">Select</button> <button id="walls" class="plain" aria-pressed="false">Wall thickness</button> <button id="heat" class="plain" aria-pressed="false">Compare</button> <button id="inside" class="plain" aria-pressed="false">See inside</button> <button id="tint" class="plain" aria-pressed="false" hidden>Color</button></p>
   <p id="key" hidden><span class="red">Open edges</span> <span class="blue" id="keynew">New surface</span> <span class="thin" id="keythin" hidden></span> <span class="nearly" id="keynearly" hidden></span> <span id="keyheat" hidden><i id="keylow"></i><b></b><i id="keyhigh"></i></span> <span class="noscan" id="keynone" hidden>No scan there</span> <span class="orange" id="keyin">Inside</span> <button id="home" class="link">Reset view</button></p>
+  <div id="match" hidden>
+    <div><canvas id="viewone" tabindex="0" aria-label="The scan to line up. Drag to turn it, click to mark a spot."></canvas><p id="matchone"></p><div class="pins"></div></div>
+    <div><canvas id="viewrest" tabindex="0" aria-label="The other scans. Drag to turn them, click to mark the same spot."></canvas><p id="matchrest"></p><div class="pins"></div></div>
+    <p id="matchsay" role="status"></p>
+    <p class="acts"><button id="matched" class="main" disabled>Line it up</button> <button id="unpin" class="plain" disabled>Take back a point</button> <button id="unmatch" class="link">Cancel</button></p>
+  </div>
 </section>
 </main>
-<input type="file" id="file" accept=".stl,.obj,.ply,.glb,.3mf,.zip,.mtl,.png,.jpg,.jpeg,.webp" multiple hidden>
+<input type="file" id="file" accept=".scanmender,.stl,.obj,.ply,.glb,.3mf,.zip,.mtl,.png,.jpg,.jpeg,.webp" multiple hidden>
 <section id="report" hidden>
   <div>
     <h2>What we checked</h2>
     <p>We read the finished file back and measured it.</p>
     <ul id="checks"></ul>
     <h3>What no program can tell you</h3>
-    <p>Whether your printer can manage the thin parts, where it needs supports, whether it fits your printer, and how close the scan is to the real thing. Press Wall thickness to see where it’s thin.</p>
+    <p>Whether your printer can manage the thin parts, where it needs supports, and how close the scan is to the real thing. Press Wall thickness to see where it’s thin, and set the size under Your printer to hear whether it fits.</p>
   </div>
   <div><h2>What we changed</h2><dl id="steps"></dl><ul id="notes"></ul></div>
   <div><h2>Before and after</h2><table id="table"></table></div>

@@ -1,6 +1,7 @@
 import { sample } from './sample.js';
 import { Viewer } from './viewer.js';
 import { smallHole } from './engine/small.js';
+import { PROCESSES } from './engine/printer.js';
 
 const $ = (id) => document.getElementById(id);
 const n = (x) => x.toLocaleString('en-US');
@@ -38,6 +39,9 @@ const parts = []; // the places those cover, kept out of the undo history becaus
 let open_ = false; // the model is cut open to look inside
 let kept = 50; // where the divider was before that
 let adding = false; // the next file is another scan of the same thing
+let sources = []; // the files the scans came from, for saving a project: { id, name, file, beside }
+let ids = 0;
+let match = null; // lining one up by hand: which scan, and the spots clicked on it and on the rest
 let every = false; // list every hole, not just the widest
 
 function start() {
@@ -52,9 +56,18 @@ function start() {
 function open(name, files, now = true, keep = null) {
   start();
   if (name === VASE) document.querySelector('[name=holes][value=all]').checked = true; // show the whole job
-  else if (vase) $('choices').reset();
+  else if (vase) { $('choices').reset(); remembered(); }
   vase = name === VASE;
   job++;
+  clear(name);
+  progress('Reading the file', 0.02);
+  for (const f of files) sources.push({ id: f.id = String(++ids), name: f.name, file: f.file, beside: f.beside.map(([n, , file]) => [n, file]) });
+  worker.postMessage({ job, files: files.map(({ id, name, bytes, beside }) => ({ id, name, bytes, beside: beside.map(([n, b]) => [n, b]) })), keep }, files.map((f) => f.bytes.buffer));
+  if (now) reveal();
+}
+
+/** Forgets everything about the scan that was here. */
+function clear(name) {
   busy = false;
   again = false;
   scan = result = floor = null;
@@ -67,13 +80,15 @@ function open(name, files, now = true, keep = null) {
   shown = null;
   only('');
   slit(false);
+  unmatch();
   past = [];
   future = [];
   every = false;
   $('down').value = '';
   $('cut').value = 0;
   $('slide').value = 0;
-  for (const id of ['floornote', 'stlnote', 'objnote', 'tint', 'tip']) $(id).hidden = true;
+  $('pockets').value = '';
+  for (const id of ['floornote', 'stlnote', 'objnote', 'keepnote', 'tint', 'tip']) $(id).hidden = true;
   $('floor').disabled = false;
   for (const d of document.querySelectorAll('#choices details')) d.open = false;
   for (const id of ['ground', 'tools']) $(id).hidden = true;
@@ -84,9 +99,6 @@ function open(name, files, now = true, keep = null) {
   for (const id of ['trouble', 'result', 'choices', 'report', 'tags', 'line', 'split', 'key']) $(id).hidden = true;
   viewer.set('before', null);
   viewer.set('after', null);
-  progress('Reading the file', 0.02);
-  worker.postMessage({ job, files, keep }, files.map((f) => f.bytes.buffer));
-  if (now) reveal();
 }
 
 /** The tool takes over from the home page. The browser's Back button undoes it. */
@@ -116,6 +128,7 @@ function progress(text, done) {
 }
 
 function fail(message) {
+  if (match) unmatch();
   busy = false;
   $('busy').hidden = true;
   $('trouble').hidden = false;
@@ -124,10 +137,13 @@ function fail(message) {
 
 function receive(data) {
   if (data.job !== job) return;
-  if (data.error) { if (data.unexpected) console.error(data.unexpected); fail(data.error); } else if (data.opened) opened(data.opened);
+  if (data.error) { if (data.unexpected) console.error(data.unexpected); fail(data.error); } else if (data.opened) { if (match) clear($('name').textContent); opened(data.opened); }
   else if (data.cleaned) cleaned(data.cleaned);
   else if (data.obj) save(new Blob([data.obj], { type: 'model/obj' }), 'color', 'obj');
   else if (data.stl) save(new Blob([data.stl], { type: 'model/stl' }), 'clean', 'stl');
+  else if (data.beside) facing(data.beside);
+  else if (data.unpinned) { progress('', 1); match.busy = false; pinned(data.unpinned); }
+  else if (data.packed) { progress('', 1); save(new Blob([data.packed], { type: 'application/octet-stream' }), 'project', 'scanmender'); $('keepnote').textContent = 'Saved with your scans and every choice you made. Open that file here to carry on.'; }
   else if (data.walls) painted(data.walls);
   else if (data.heat) heated(data.heat);
   else if (data.edit) edited(data.edit);
@@ -137,6 +153,8 @@ function receive(data) {
 
 function opened(o) {
   scan = o;
+  if (o.project) sources = o.project.sources;
+  sources = o.ids.map((id) => sources.find((f) => f.id === id));
   $('unit').value = o.unit;
   $('unit').disabled = false;
   $('choices').hidden = false;
@@ -149,25 +167,80 @@ function opened(o) {
   viewer.set('before', o.picture);
   $('key').hidden = false;
   if (!vase) $('span').value = small();
+  if (o.project) resume(o.project);
   now = look();
   run();
+}
+
+/** Puts back the choices of a saved project, as far as they make sense. */
+function resume({ name, choices: c, parts: saved }) {
+  $('name').textContent = name;
+  $('choices').reset();
+  $('unit').value = scan.unit;
+  $('span').value = small();
+  const three = (p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
+  const list = (x, ok) => (Array.isArray(x) ? x.filter(ok) : []);
+  const s = look();
+  if (['small', 'all', 'none'].includes(c.rule)) s.rule = c.rule;
+  s.floor = three(c.floor) ? c.floor : null;
+  $('down').querySelector('[value=floor]').hidden = !s.floor;
+  for (const id of RULES) {
+    if (typeof c[id] !== 'string') continue;
+    if ($(id).options ? [...$(id).options].some((o) => o.value === c[id] && !o.hidden) : Number.isFinite(+c[id])) s[id] = c[id];
+  }
+  for (const id of TICKS) if (typeof c[id] === 'boolean') s[id] = c[id];
+  s.picks = list(c.picks, (p) => three(p?.center) && p.span > 0).map(({ center, span, close }) => ({ center, span, close: Boolean(close) }));
+  s.drops = list(c.drops, three);
+  parts.push(...saved);
+  s.edits = saved.map((_, i) => i);
+  s.scale = c.scale > 0 && Number.isFinite(c.scale) ? c.scale : 1;
+  s.note = typeof c.note === 'string' ? c.note : '';
+  put(s);
+  if (PROCESSES[s.process]) $('least').value = PROCESSES[s.process].thin;
+  suited();
+  sizes();
+}
+
+/** Saves the scans and every choice as one file on this device. */
+async function keep() {
+  $('keep').disabled = true;
+  $('keepnote').hidden = false;
+  $('keepnote').textContent = 'Saving…';
+  const mine = job;
+  let bad = '';
+  try {
+    const load = async (name, f) => { bad = name; return new Uint8Array(await f.arrayBuffer()); };
+    const files = [];
+    for (const s of sources) { const beside = []; for (const [n, f] of s.beside) beside.push([n, await load(n, f)]); files.push({ id: s.id, name: s.name, bytes: await load(s.name, s.file), beside }); }
+    if (mine === job) worker.postMessage({ job, pack: { name: $('name').textContent, files, choices: look(), parts: edits.map((i) => parts[i]) } }, files.map((f) => f.bytes.buffer));
+  } catch { $('keepnote').textContent = `We couldn’t read ${bad} again. If it was moved or changed after you opened it, open it again first.`; }
+  $('keep').disabled = false;
 }
 
 /** The list of scans this one is made of. */
 function scanned() {
   const all = scan.scans;
   const in_ = all.filter((s) => s.used).length;
-  $('scancount').textContent = all.length > 1 ? `${in_} combined` : 'one';
-  $('scanhelp').textContent = all.length > 1 ? 'Before shows each scan in its own color, where we matched it.' : 'Scanned the same object twice, say standing up and then on its side? Add the other one and we’ll fit them together.';
+  const first = all.findIndex((s) => s.used);
+  $('scancount').textContent = all.length < 2 ? 'one' : in_ < 2 ? 'not together yet' : `${in_} combined`;
+  $('scanhelp').textContent = all.length < 2 ? 'Scanned the same object twice, say standing up and then on its side? Add the other one and we’ll fit them together.' : in_ < 2 ? 'Press Line up, then click the same few spots on both scans.' : 'Before shows each scan in its own color, where we matched it. If one is in the wrong place, press Line up and click a few matching spots.';
   if (all.length > 1) $('scanbox').open = true;
   fill($('scans'), all.length < 2 ? [] : all.map((s, i) => {
     const li = item('li');
-    const name = item('span', `${s.name}${!s.used ? ': didn’t fit' : s.sure ? '' : ': check this one'}`);
+    const name = item('span', `${s.name}${!s.used ? ': didn’t fit' : s.hand ? ': lined up by hand' : s.sure ? '' : ': check this one'}`);
     name.className = 'who';
     const dot = item('i');
     dot.style.background = s.used ? `rgb(${s.tint})` : 'none';
     name.prepend(dot);
     li.append(name);
+    if (all.length > 1 && i !== first) {
+      const by = item('button', 'Line up');
+      by.type = 'button';
+      by.className = 'link';
+      by.setAttribute('aria-label', `Line up ${s.name} by hand`);
+      by.onclick = () => lineUp(i);
+      li.append(by);
+    }
     if (all.length > 2 || !s.used) {
       const out = item('button', 'Leave out');
       out.type = 'button';
@@ -181,7 +254,7 @@ function scanned() {
   const odd = all.filter((s) => s.used && !s.sure);
   $('scandoubt').hidden = !odd.length && !scan.trouble;
   if (scan.trouble) $('scanbox').open = true;
-  $('scandoubt').textContent = scan.trouble ? `${scan.trouble} So this is ${all.length > 1 ? 'what you had before' : 'just one of them'}.` : 'We’re not certain where the marked scan goes. It may fit in more than one way, as round or even shapes do, or not match closely. Look at Before to see whether it’s right.';
+  $('scandoubt').textContent = scan.trouble ? `${scan.trouble} For now this is ${in_ > 1 ? 'what you had before' : `only ${all[first].name}`}.` : 'We’re not certain where the marked scan goes. It may fit in more than one way, as round or even shapes do, or not match closely. Look at Before to see whether it’s right, and line it up by hand if it isn’t.';
 }
 
 /** Millimeters for each of the file's own units, as chosen now. */
@@ -203,7 +276,7 @@ function sizes(size) {
 }
 
 // Undo keeps every set of choices. The repair always starts from the scan, so going back is exact.
-const RULES = ['unit', 'span', 'target', 'down', 'cut', 'smooth', 'thickto', 'wall', 'drains', 'drainwide'];
+const RULES = ['unit', 'span', 'target', 'down', 'cut', 'smooth', 'thickto', 'wall', 'drains', 'drainwide', 'pockets', 'process', 'roomx', 'roomy', 'roomz'];
 const TICKS = ['specks', 'bed', 'fewer', 'round', 'thicken', 'hollow', 'rebuild', 'color'];
 function look() {
   return { rule: document.querySelector('[name=holes]:checked').value, picks, drops, edits, floor, scale, note: $('floornote').hidden ? '' : $('floornote').textContent, ...Object.fromEntries([...RULES.map((id) => [id, $(id).value]), ...TICKS.map((id) => [id, $(id).checked])]) };
@@ -215,6 +288,7 @@ function put(s) {
   for (const id of RULES) $(id).value = s[id];
   for (const id of TICKS) $(id).checked = s[id];
   ({ picks, drops, edits, floor, scale } = s);
+  suited();
   $('floornote').hidden = !s.note;
   $('floornote').textContent = s.note;
   slide();
@@ -301,6 +375,9 @@ function run() {
     color: $('color').checked,
     thicken: $('thicken').checked ? Math.max(0.1, +$('thickto').value || 0) : 0,
     hollow: $('hollow').checked ? Math.max(0.3, +$('wall').value || 0) : 0,
+    pockets: $('pockets').value,
+    process: $('process').value,
+    plate: plate(),
     drains: +$('drains').value,
     drainWide: Math.max(1, +$('drainwide').value || 0),
     target: $('fewer').checked ? Math.max(100, Math.round(+$('target').value) || 0) : 0,
@@ -334,9 +411,12 @@ function cleaned(r) {
   $('ground').hidden = !ground;
   const wrap = r.after.closed && !r.checks.at(-1).ok && !$('rebuild').checked; // closed, but it cuts through itself
   $('renew').hidden = !wrap;
+  spaces(r);
   $('closeall').className = ground ? 'plain' : 'main'; // whatever helps most stands out, and the download steps back
-  $('download').className = $('closeall').hidden && !ground && !wrap ? 'main' : 'plain';
+  $('download').className = $('closeall').hidden && !ground && !wrap && $('trapped').hidden ? 'main' : 'plain';
 
+  $('shrink').hidden = !r.room || Boolean(r.room.how) || r.room.by < 0.1;
+  $('shrink').textContent = r.room ? `Shrink it to ${+(100 * r.room.by).toFixed(1)}% so it fits` : '';
   viewer.set('before', r.pictures[0]);
   viewer.set('after', r.pictures[1]);
   const still = shown && String(shown.up) === String(sent.up) && shown.bed === sent.bed && Math.abs(shown.cut - sent.cut) <= 0.002 * sent.cut;
@@ -399,6 +479,51 @@ function rows(a, b) {
     ['Size in mm', (m) => m.size.map(length).join(' × ')],
     ['Volume', (m) => (m.volume === null ? 'Unknown until closed' : `${n(+(m.volume / 1000).toPrecision(3))} cm³`)],
   ].map(([name, show, bad]) => [name, show(a), show(b), !bad ? '' : bad(b) ? 'still' : bad(a) ? 'fixed' : '']);
+}
+
+/** Sealed spaces inside, and what can be done about them. */
+function spaces(r) {
+  const some = r.pockets.length;
+  $('trapped').hidden = !some || $('process').value === 'filament' || $('pockets').value !== '';
+  $('trappedwhy').textContent = `What should happen to the sealed space${some === 1 ? '' : 's'}?`;
+  $('fillin').textContent = some === 1 ? 'Fill it in' : 'Fill them in';
+  $('pocketbox').hidden = !r.sealed;
+  $('pocketcount').textContent = some === r.sealed ? n(r.sealed) : some ? `${n(some)} left` : $('pockets').value === 'fill' ? 'filled in' : 'drained';
+  $('pocketnote').textContent = $('pockets').value === 'fill' ? r.sealed === 1 ? 'It was made solid.' : 'They were made solid.' : 'Drain holes use the number and width under Walls.';
+}
+/** Cuts the picture open through the middle of the largest one. */
+function showSpace() {
+  only('');
+  slit(true);
+  const { way } = viewer.slit;
+  const mid = viewer.size.reduce((s, x, k) => s + (viewer.low[k] + x / 2) * way[k], 0);
+  const half = viewer.size.reduce((s, x, k) => s + Math.abs(x * way[k]) / 2, 0);
+  viewer.slit.deep = Math.min(1, Math.max(0, (1 - (result.pockets[0].at.reduce((s, x, k) => s + x * way[k], 0) - mid) / half) / 2));
+  $('deep').value = 1000 * viewer.slit.deep;
+  viewer.draw();
+  if ($('stage').getBoundingClientRect().top < 0) scrollTo(0, 0);
+}
+
+/** What their printer has room for, if they said. */
+const plate = () => { const p = ['roomx', 'roomy', 'roomz'].map((id) => +$(id).value); return p.every((x) => x > 0) ? p : null; };
+/** Says what is set for their printer. */
+function suited() {
+  const p = PROCESSES[$('process').value];
+  $('printer').textContent = [$('process').value, plate()?.join(' × ')].filter(Boolean).join(', ') || 'not set';
+  $('processnote').hidden = !p;
+  if (p) $('processnote').textContent = `Common starting points for ${$('process').value}: walls under ${p.thin} mm count as thin, thin ones are made ${p.thickto} mm, and a hollow model gets ${p.wall} mm walls${p.drains ? ` and ${p.drains} drain holes, ${p.drainwide} mm across` : ' and no drain holes'}. Change them under Walls if your printer’s guide says otherwise.`;
+}
+/** Sets the numbers under Walls to suit a way of printing. */
+function suit() {
+  const p = PROCESSES[$('process').value];
+  if (p) { for (const id of ['thickto', 'wall', 'drains', 'drainwide']) $(id).value = p[id]; $('least').value = p.thin; }
+}
+/** Their printer is the same next time. It's kept in this browser and nowhere else. */
+function remember() { try { localStorage.setItem('printer', JSON.stringify(['process', 'roomx', 'roomy', 'roomz'].map((id) => $(id).value))); } catch { /* private windows may not allow it */ } }
+function remembered() {
+  try { JSON.parse(localStorage.getItem('printer'))?.forEach((x, i) => { $(['process', 'roomx', 'roomy', 'roomz'][i]).value = x; }); } catch { /* nothing was kept */ }
+  suit();
+  suited();
 }
 
 /** The list of holes, widest first. */
@@ -650,6 +775,86 @@ function verdict(w) {
   return `${share === 0 ? 'Nothing' : `${share < 0.1 ? 'Under 0.1' : share.toFixed(share < 10 ? 1 : 0)}% of the surface`} is thinner than ${+w.least} mm`;
 }
 
+/** Lining a scan up by hand: the same few spots, clicked on it and on the others. */
+const pair = []; // a view for each half, made the first time they're needed
+function lineUp(which) {
+  only('');
+  slit(false);
+  if (!pair.length) {
+    for (const [i, id] of ['viewone', 'viewrest'].entries()) {
+      const view = new Viewer($(id));
+      view.ontap = (_, x, y) => pin(i, view.hit(x, y));
+      view.onpaint = pins;
+      pair.push(view);
+    }
+  }
+  match = { which, spots: [[], []], order: [], busy: true };
+  $('match').hidden = false;
+  $('stage').classList.add('matching');
+  $('panel').inert = true;
+  $('matchone').textContent = scan.scans[which].name;
+  const rest = scan.scans.filter((s, i) => s.used && i !== which);
+  $('matchrest').textContent = rest.length === 1 ? rest[0].name : 'The other scans';
+  pinned();
+  $('matchsay').textContent = 'Getting the scans ready…';
+  worker.postMessage({ job, beside: which });
+  if ($('stage').getBoundingClientRect().top < 0) scrollTo(0, 0);
+}
+function facing({ which, two }) {
+  if (match?.which !== which) return;
+  match.busy = false;
+  two.forEach((m, i) => { pair[i].set('before', m); pair[i].faceOut(); });
+  pinned();
+}
+function pin(side, hit) {
+  if (!match || match.busy || !hit) return;
+  const [mine, other] = [match.spots[side], match.spots[1 - side]];
+  if (mine.length > other.length) mine.pop(); else match.order.push(side); // clicked again before its partner, so they moved it
+  const { v, f } = pair[side].sides.before;
+  const [a, b, c] = [0, 1, 2].map((k) => { const i = 3 * f[3 * hit.t + k]; return [v[i], v[i + 1], v[i + 2]]; });
+  const [p, q] = [b.map((x, k) => x - a[k]), c.map((x, k) => x - a[k])];
+  mine.push({ p: hit.point, n: [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]] });
+  pinned();
+}
+/** Says what to do next. */
+function pinned(trouble = '') {
+  const [a, b] = match.spots.map((s) => s.length);
+  const brief = (x) => (x.length > 26 ? `${x.slice(0, 24)}…` : x); // a longer message would push the pictures about
+  const [one, rest] = [brief($('matchone').textContent), $('matchrest').textContent === 'The other scans' ? 'the other scans' : brief($('matchrest').textContent)];
+  $('matchsay').className = trouble ? 'bad' : '';
+  $('matchsay').textContent = trouble || (a > b ? `Now click the same spot on ${rest}` : b > a ? `Now click the same spot on ${one}` : a < 3 ? (a ? `${a} of 3. Click another spot on either one, away from the first${a > 1 ? ' two' : ''}` : 'Click a spot you can find on both, like a corner or chip. Drag to turn them') : `${a} matching spots. Line it up, or add more to be surer`);
+  $('matched').disabled = match.busy || a !== b || a < 3;
+  $('unpin').disabled = match.busy || !(a + b);
+  $('unmatch').disabled = false;
+  pins();
+}
+/** Puts the numbers where the spots are now. */
+function pins() {
+  if (!match) return;
+  match.spots.forEach((spots, i) => {
+    const view = pair[i];
+    const box = $(['viewone', 'viewrest'][i]).parentElement.querySelector('.pins');
+    if (!spots.length || !view.size) { fill(box, []); return; }
+    const { eye } = view.camera(view.canvas.clientWidth / view.canvas.clientHeight);
+    fill(box, spots.map(({ p, n: way }, k) => {
+      const dot = item('span', k + 1);
+      const [x, y] = view.spot(p);
+      dot.style.left = `${x}px`;
+      dot.style.top = `${y}px`;
+      dot.classList.toggle('behind', way.reduce((s, z, j) => s + z * (eye[j] - p[j]), 0) < 0);
+      dot.classList.toggle('open', k >= match.spots[1 - i].length);
+      return dot;
+    }));
+  });
+}
+function unmatch() {
+  match = null;
+  $('match').hidden = true;
+  $('stage').classList.remove('matching');
+  $('panel').inert = false;
+  for (const view of pair) view.set('before', null);
+}
+
 /** Measuring: two clicks on the model, and the straight distance between them. */
 function tape(on, teach = false) {
   if (on) { only('measure'); slit(false); }
@@ -734,7 +939,7 @@ async function pdf() {
     const surface = r.painted ? [[$('smooth').value ? 'Scanned, then smoothed' : 'Scanned', share(1 - r.invented - r.base)], ['Made to close holes', share(r.invented)], ...(r.base ? [['Flat base', share(r.base)]] : [])] : [['', `The ${r.rebuilt ? 'surface was rebuilt' : 'triangles were reduced'}, so no triangle is exactly as it was scanned.`]];
     const blob = await report({
       name: $('name').textContent, date: new Date().toLocaleDateString('en-US', { dateStyle: 'long' }), ready: r.ready, painted: r.painted, size: $('size').textContent, logo, before, after, surface,
-      rows: rows(r.before, r.after), checks: r.checks, steps: r.steps.filter((s) => s.changed).map((s) => [s.title, s.text]), left: [...r.left, ...(found ? [`${verdict(found)}.`] : []), ...r.notes],
+      rows: rows(r.before, r.after), checks: r.checks, steps: r.steps.filter((s) => s.changed).map((s) => [s.title, s.text]), fits: Boolean(r.room), left: [...r.left, ...(found ? [`${verdict(found)}.`] : []), ...r.notes],
     });
     save(blob, 'report', 'pdf');
   } catch (e) { console.error(e); fail('The report could not be made in this browser.'); }
@@ -754,23 +959,27 @@ function place() {
   viewer.draw();
 }
 
+const vaseFile = () => { const bytes = sample(); return [{ name: VASE, file: new Blob([bytes]), bytes, beside: [] }]; };
 /** One scan, or an OBJ with the pictures that belong to it. */
 const take = async (list) => {
   const files = [...list];
   let mains = files.filter((f) => /\.(stl|obj|ply|glb|3mf|zip)$/i.test(f.name)).slice(0, 12);
+  const project = files.find((f) => /\.scanmender$/i.test(f.name));
+  if (project) mains = [project];
   if (!mains.length) mains = files.slice(0, 1);
   if (!mains.length) return;
   const load = async (f) => new Uint8Array(await f.arrayBuffer());
   const beside = files.filter((f) => !mains.includes(f) && /\.(mtl|png|jpe?g|webp)$/i.test(f.name));
   const more = adding;
   adding = false;
-  const got = await Promise.all(mains.map(async (f) => ({ name: f.name, bytes: await load(f), beside: await Promise.all(beside.map(async (b) => [b.name, await load(b)])) })));
+  if (more && scan && project) { $('trouble').hidden = false; $('trouble').textContent = 'That’s a saved project, not a scan. To open it, press Open another scan or project.'; return; }
+  const got = await Promise.all(mains.map(async (f) => ({ name: f.name, file: f, bytes: await load(f), beside: await Promise.all(beside.map(async (b) => [b.name, await load(b), b])) })));
   if (more && scan) open($('name').textContent, got, true, scan.scans.map((_, i) => i));
   else open(mains[0].name, got);
 };
 for (const b of [...document.querySelectorAll('.pick'), $('another')]) b.onclick = () => { adding = false; $('file').value = ''; $('file').click(); };
 $('file').onchange = () => take($('file').files);
-for (const b of document.querySelectorAll('.sample')) b.onclick = () => (example || (vase && scan) ? reveal() : open(VASE, [{ name: VASE, bytes: sample(), beside: [] }]));
+for (const b of document.querySelectorAll('.sample')) b.onclick = () => (example || (vase && scan) ? reveal() : open(VASE, vaseFile()));
 $('split').oninput = place;
 $('home').onclick = () => viewer.home();
 $('addscan').onclick = () => { adding = true; $('file').value = ''; $('file').click(); };
@@ -789,6 +998,20 @@ $('real').onsubmit = (e) => {
   teaching = false;
   ask(false);
   resize($('unit').value, (shown.per * real) / had / MM[$('unit').value]);
+};
+$('fillin').onclick = () => { $('pockets').value = 'fill'; changed(); };
+$('letout').onclick = () => { $('pockets').value = 'drain'; changed(); };
+$('showit').onclick = showSpace;
+$('shrink').onclick = () => resize($('unit').value, scale * result.room.by);
+$('keep').onclick = keep;
+$('unmatch').onclick = unmatch;
+$('unpin').onclick = () => { match.spots[match.order.pop()].pop(); pinned(); };
+$('matched').onclick = () => {
+  match.busy = true;
+  pinned();
+  $('matchsay').textContent = 'Lining it up…';
+  $('unmatch').disabled = true; // it's too late to stop, and it only takes a moment
+  worker.postMessage({ job, pins: { which: match.which, pairs: match.spots[1].map((s, i) => [s.p, match.spots[0][i].p]) } });
 };
 $('mainonly').onclick = () => drop(result.pieces.map((_, i) => i).slice(1));
 $('measure').onclick = () => tape(!viewer.measuring);
@@ -818,6 +1041,8 @@ $('choices').onchange = (e) => {
     resize($('unit').value, 1);
     return;
   }
+  if (e.target.id === 'process') suit();
+  if (['process', 'roomx', 'roomy', 'roomz'].includes(e.target.id)) { suited(); remember(); }
   if (e.target.id === 'slide') sliding();
   sizes();
   changed();
@@ -883,6 +1108,7 @@ function far(hit, x, y) {
   tipAt(x, y);
 }
 addEventListener('keydown', (e) => {
+  if (match) { if (e.key === 'Escape' && !match.busy) unmatch(); return; }
   if (e.key === 'Escape') { if (picking && chosen) viewer.choose(null); else { only(''); slit(false); } }
   if (picking && chosen && (e.key === 'Delete' || e.key === 'Backspace') && !e.target.matches?.('input[type=number]')) { e.preventDefault(); act('delete'); }
   if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z' && !$('tool').hidden && !e.target.matches?.('input[type=number]')) { e.preventDefault(); if (e.shiftKey) go(future, past); else go(past, future); }
@@ -917,5 +1143,5 @@ new IntersectionObserver((seen, watch) => {
   watch.disconnect();
   if (scan || busy || $('name').textContent) return;
   example = true;
-  open(VASE, [{ name: VASE, bytes: sample(), beside: [] }], false);
+  open(VASE, vaseFile(), false);
 }, { rootMargin: '500px' }).observe($('demo'));

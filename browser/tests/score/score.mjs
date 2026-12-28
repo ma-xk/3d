@@ -12,9 +12,10 @@ import { kinds } from './damage.mjs';
 import { names, thin } from './shapes.mjs';
 import { ways } from './together.mjs';
 
-const parts = { color: names, damage: names, walls: names, thicker: [...names, ...thin], together: names.filter((n) => n !== 'ball' && n !== 'box') }; // those two fit in many ways
-const split = { damage: kinds, together: ways }; // big ones, done a piece at a time
-const load = { color: () => import('./color.mjs').then((m) => m.color), damage: () => import('./damage.mjs').then((m) => m.damage), walls: () => import('./walls.mjs').then((m) => m.walls), thicker: () => import('./walls.mjs').then((m) => m.thicker), together: () => import('./together.mjs').then((m) => m.together) };
+const some = names.filter((n) => n !== 'ball' && n !== 'box');
+const parts = { color: names, damage: names, walls: names, thicker: [...names, ...thin], together: some, byhand: some }; // those two fit in many ways
+const split = { damage: kinds, together: ways, byhand: ways }; // big ones, done a piece at a time
+const load = { color: () => import('./color.mjs').then((m) => m.color), damage: () => import('./damage.mjs').then((m) => m.damage), walls: () => import('./walls.mjs').then((m) => m.walls), thicker: () => import('./walls.mjs').then((m) => m.thicker), together: () => import('./together.mjs').then((m) => m.together), byhand: () => import('./byhand.mjs').then((m) => m.byhand) };
 const args = process.argv.slice(2);
 if (args[0] === '--one') { // one shape in a process of its own
   const { only, seed, ...options } = JSON.parse(args[3] || '{}');

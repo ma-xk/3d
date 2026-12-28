@@ -10,6 +10,8 @@ import { repaint, sameColors } from './paint.js';
 import { removeSpots, smoothSpots, spotPoints } from './pick.js';
 import { rebuild } from './rebuild.js';
 import { smallHole } from './small.js';
+import { drain, fillIn, pockets } from './pockets.js';
+import { fits } from './printer.js';
 import { bridge, trimLayers } from './stitch.js';
 import { mirrorPatch } from './mirror.js';
 import { STRENGTHS, smooth } from './smooth.js';
@@ -29,10 +31,13 @@ export const DEFAULTS = {
   smooth: '', // light or strong; the edges stay
   target: 0, // triangles to reduce to; 0 keeps them all
   thicken: 0, // mm; walls thinner than this are made this thick
+  pockets: '', // what to do with sealed spaces inside: fill, drain, or leave them
   hollow: 0, // mm; how thick to leave the walls of a hollowed model, 0 for solid
-  drains: 1, // holes to let resin or powder out
+  drains: 1, // holes to let resin or powder out of each space inside
   drainWide: 4, // mm
   color: true, // keep the scan's colors, if it has any
+  process: '', // filament, resin or powder, if they said
+  plate: null, // what their printer has room for: [x, y, z] in mm
   bed: false, // move the lowest point to z = 0
   up: null, // which way in the scan is up: [x, y, z]
   cut: 0, // mm to slice off the bottom, once it is upright
@@ -44,6 +49,9 @@ export const DEFAULTS = {
 const n = (x) => x.toLocaleString('en-US');
 const many = (x, one, more = `${one}s`) => `${n(x)} ${x === 1 ? one : more}`;
 const mm = (x) => (x >= 100 ? x.toFixed(0) : x >= 1 ? x.toFixed(1) : x.toPrecision(2));
+
+/** How much is in some sealed spaces, all together. */
+const amount = (list) => { const x = list.reduce((s, p) => s + p.volume, 0) / 1000; return x >= 0.05 ? `${x >= 10 ? n(Math.round(x)) : x.toFixed(1)} mL` : 'a few drops'; };
 
 /** Phones often measure in meters and don't say so. A 0.2 mm model is really 0.2 m. */
 export function guess(size) {
@@ -190,7 +198,7 @@ async function repair(file, options, tell, simplify) {
   let specks = 0;
   const sweep = () => {
     if (!(o.specks > 0)) return;
-    const s = fix.dropSmallShells(v, f, o.specks);
+    const s = fix.dropSmallShells(v, f, o.specks, () => { const { list, whole } = pockets(v, f); return list.filter((p) => p.volume > 0.001 * whole).map((p) => p.shell); }); // a real space inside can have few triangles
     f = s.f;
     removed += s.removed;
     specks += s.triangles;
@@ -461,20 +469,44 @@ async function repair(file, options, tell, simplify) {
       if (r.thin > 0.002) notes.push(`Some walls are still thinner than ${+o.thicken} mm. There wasn’t room to thicken them.`);
     } else step('Thin walls', r ? `Nothing was thinner than ${+o.thicken} mm.` : 'Left as they were. We ran out of time.', false);
   }
+  // A round bottom loses its tip to a drain hole, and that's meant.
+  const drilled = (was) => { const size = bounds(v, f).size; if (size.some((x, k) => Math.abs(x - was[k]) > 0.01)) { grew = true; wanted = wanted.map((x, k) => x + size[k] - was[k]); } };
+  let trapped = pockets(v, f);
+  const found = trapped.list;
+  if (o.pockets && found.length) {
+    tell(o.pockets === 'fill' ? 'Filling sealed spaces' : 'Draining sealed spaces', 0.69);
+    const was = bounds(v, f).size;
+    const inside = `${many(found.length, 'sealed space')} inside`;
+    const d = o.pockets === 'drain' ? drain(v, f, trapped, { holes: Math.max(1, o.drains), wide: o.drainWide }) : { v, f: fillIn(f, trapped), holes: 0, sealed: 0 };
+    const from = traced && d.v.slice();
+    if (from) from.set(traced.v);
+    ({ v, f } = fix.compact(d.v, d.f));
+    if (from) traced = fix.compact(from, d.f);
+    drilled(was);
+    trapped = pockets(v, f);
+    if (o.pockets === 'fill') step('Sealed spaces', `Filled in ${inside}, ${amount(found)} in all.`);
+    else step('Sealed spaces', d.holes ? `Made ${many(d.holes, 'drain hole')}, ${+o.drainWide} mm across, into ${inside}.` : `Left ${inside} as ${found.length === 1 ? 'it was' : 'they were'}, because no ${+o.drainWide} mm drain hole fits.`, d.holes > 0);
+    if (d.sealed) notes.push(`No ${+o.drainWide} mm drain hole fits ${d.sealed === 1 ? 'a sealed space' : `${n(d.sealed)} of the sealed spaces`}. Try a smaller hole, or fill it in.`);
+  } else if (found.length) {
+    const [it, holds] = found.length === 1 ? ['There’s a sealed space inside', 'It holds'] : [`There are ${n(found.length)} sealed spaces inside`, 'They hold'];
+    notes.push(`${it}. ${holds} ${amount(found)}. ${o.process === 'filament' ? 'That’s fine for filament, but the slicer will leave it empty.' : `${{ resin: 'Resin', powder: 'Powder' }[o.process] || 'Resin or powder'} would be trapped in there. You can fill it in or add drain holes.`}`);
+  }
   if (o.hollow > 0) {
     tell('Hollowing it out', 0.7);
     const m = measure(v, f);
     const solid = m.volume;
+    const size = bounds(v, f).size;
     const h = m.closed && m.facing === 'outward' ? hollow(v, f, { wall: o.hollow, holes: o.drains, wide: o.drainWide }) : null;
     if (h) {
       const was = traced && h.v.slice();
       if (was) was.set(traced.v); // the lining is new, and the rest is still the scan
       ({ v, f } = fix.compact(h.v, h.f));
       if (was) traced = fix.compact(was, h.f);
+      drilled(size);
       const saved = solid ? h.volume / solid : 0;
       step('Hollow', `Hollowed it out, with walls at least ${+o.hollow} mm thick. That takes ${(100 * saved).toFixed(0)}% less material.${h.holes ? ` Made ${many(h.holes, 'drain hole')}, ${+o.drainWide} mm across.` : ''}${h.sealed ? ` Left ${many(h.sealed, 'pocket')} solid, because no drain hole fits there.` : ''}`);
-      if (!o.drains) notes.push('It’s hollow, with no way in or out. If you print in resin or powder, add a drain hole.');
-      else if (h.holes < o.drains) notes.push(`Only ${many(h.holes, 'drain hole')} fit.`);
+      if (!o.drains && o.process !== 'filament') notes.push(`It’s hollow, with no way in or out. ${o.process ? `Add a drain hole, or ${o.process} will be trapped inside.` : 'If you print in resin or powder, add a drain hole.'}`);
+      else if (o.drains && h.holes < o.drains) notes.push(`Only ${many(h.holes, 'drain hole')} fit.`);
     } else {
       const why = m.closed ? `It isn’t thick enough to hollow out with ${+o.hollow} mm walls${o.drains ? ` and a ${+o.drainWide} mm drain hole` : ''}, so it’s still solid.` : 'It can’t be hollowed out until every hole is closed, so it’s still solid.';
       step('Hollow', why, false);
@@ -528,11 +560,20 @@ async function repair(file, options, tell, simplify) {
   for (const c of checks) if (!c.ok && c.text.startsWith('It is the s')) left.push(`The size changed from ${wanted.map(mm).join(' × ')} mm to ${after.size.map(mm).join(' × ')} mm.`);
   if (rough) left.push('We couldn’t smooth this one without making the surface cut through itself, so it isn’t smoothed.');
   left.push(...notes);
+  let room = null; // how it goes on their printer
+  if (o.plate?.every((x) => x > 0)) {
+    room = fits(after.size, o.plate);
+    const has = `Your printer has room for ${o.plate.map((x) => +x).join(' × ')} mm`;
+    if (!room.how) left.push(`It’s too big for your printer. ${has}, and this is ${after.size.map(mm).join(' × ')} mm.${room.by >= 0.1 ? ` At ${(100 * room.by).toFixed(room.by > 0.99 ? 1 : 0)}% of its size it would fit.` : ''}`);
+    else if (room.how === 'turned') left.push(`It only fits your printer turned at an angle on the bed. ${has}.`);
+    else if (room.how === 'tipped') left.push(`It’s too tall or too wide for your printer as it stands, but it fits lying on another side. ${has}.`);
+  }
   const invented = after.area ? filled.area / after.area : 0;
 
   tell('Done', 1);
   return { stitched: Boolean(joined || layers || copied),
     ready: checks.every((c) => c.ok), before, after, steps, checks, left, invented, bytes, scan, traced, look, lowered,
+    room, pockets: trapped.list.map(({ volume, span, at }) => ({ volume, span, at: at.map((x, k) => (k === 2 ? x - lowered : x)) })), sealed: found.length,
     rebuilt: skin,
     base: after.area ? base.area / after.area : 0,
     holes: holes.sort((a, b) => b.span - a.span),

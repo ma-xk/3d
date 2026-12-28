@@ -447,6 +447,23 @@ export class Viewer {
     this.draw();
   }
 
+  /** Turns to the side that was scanned, if it was scanned mostly from one side. */
+  faceOut() {
+    const { v, f } = this.sides.before;
+    const sum = [0, 0, 0];
+    let all = 0;
+    for (let t = 0; t < f.length; t += 3) {
+      const [a, b, c] = [3 * f[t], 3 * f[t + 1], 3 * f[t + 2]];
+      const [px, py, pz, qx, qy, qz] = [v[b] - v[a], v[b + 1] - v[a + 1], v[b + 2] - v[a + 2], v[c] - v[a], v[c + 1] - v[a + 1], v[c + 2] - v[a + 2]];
+      const n = [py * qz - pz * qy, pz * qx - px * qz, px * qy - py * qx];
+      for (let k = 0; k < 3; k++) sum[k] += n[k];
+      all += Math.hypot(...n);
+    }
+    const l = Math.hypot(...sum);
+    this.home();
+    if (l > 0.15 * all) this.turn = [Math.hypot(sum[0], sum[1]) > 0.02 * l ? Math.atan2(sum[0], -sum[1]) : -0.6, Math.min(1.45, Math.max(-1.45, Math.asin(sum[2] / l)))];
+  }
+
   /** A picture of one side, as a JPEG. */
   async shot(side, w, h) {
     const { canvas } = this;
