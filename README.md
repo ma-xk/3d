@@ -22,8 +22,11 @@ node --test browser/tests/*.test.mjs                # its tests, no packages nee
 You can click single holes to close them or leave them open, click loose pieces to remove them, slice off the ground a
 scan stood on, measure between two points, resize the scan by typing the real length of what you measured,
 undo any of it, and save a 3MF, an STL and a PDF report. Patches carry on the curve of the surface around a hole, except
-where the scan stood on something, which stays flat. Smoothing (off unless asked for) evens out bumps and keeps sharp
-edges, and the wall thickness view shows what is thinner than a limit you set. It reads GLB as well,
+where the scan stood on something, which stays flat. Torn edges that face each other are joined, a second pass that
+doesn't line up is trimmed to the holes in the first, and a wide hole is copied from the other side if both sides match.
+A surface that still cuts through itself can be wrapped in a new one. Smoothing (off unless asked for) evens out bumps and keeps sharp
+edges, and the wall thickness view shows what is thinner than a limit you set. It can make thin walls thicker, and hollow
+a closed model out to an even wall with drain holes; See inside cuts the picture open to check. It reads GLB as well,
 and it has no slice test. Reducing triangles uses [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), in
 `browser/vendor/`.
 
@@ -34,12 +37,22 @@ failures included: [RESULTS.md](browser/tests/real/RESULTS.md). The scans aren't
 
 ```bash
 cd browser
-node tests/real/fetch.mjs                           # downloads the scans (about 700 MB) and checks each one
+node tests/real/fetch.mjs                           # downloads the scans (about 900 MB) and checks each one
 node tests/real/bench.mjs all results.json out      # repairs each one twice; about five minutes
 node tests/real/report.mjs results.json --check     # says if anything got worse; without --check, rewrites RESULTS.md
 python tests/real/judge.py results.json out         # outside libraries check the files and slice them
 node tests/real/punch.mjs                           # cuts holes where the surface is known, and measures the patches
 ```
+
+`browser/tests/score/` grades the engine instead of passing or failing it: it damages, hollows and thickens shapes whose
+right answer is known, and measures how far off each result is. Lower is better, and `best.json` holds the numbers to beat.
+
+```bash
+node tests/score/score.mjs                          # every part; add damage, walls or thicker for just one
+node tests/score/score.mjs walls --keep             # makes this run the one to beat
+```
+
+`node tests/real/bench.mjs fresh` repairs 28 more scans that nothing was tuned on. Run it rarely, to stay honest.
 
 `browser/tests/referee.py` breaks simple shapes on purpose instead, and checks the results with lib3mf, manifold3d and
 the Python engine below.

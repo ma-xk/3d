@@ -3,8 +3,9 @@ const VERTEX = `#version 300 es
 uniform mat4 view; in vec3 at; out vec3 where;
 void main() { gl_Position = view * vec4(at, 1.0); where = at; }`;
 const SOLID = `#version 300 es
-precision highp float; uniform vec3 color, eye; uniform float flat_, alpha; in vec3 where; out vec4 ink;
+precision highp float; uniform vec4 slit; uniform vec3 color, eye; uniform float flat_, alpha; in vec3 where; out vec4 ink;
 void main() {
+  if (dot(where, slit.xyz) > slit.w) discard;
   if (flat_ > 0.5) { ink = vec4(color, alpha); return; }
   vec3 n = normalize(cross(dFdx(where), dFdy(where))), e = normalize(eye - where);
   float lit = abs(dot(n, e));
@@ -14,7 +15,7 @@ void main() {
 export class Viewer {
   constructor(canvas) {
     this.canvas = canvas;
-    this.gl = canvas.getContext('webgl2', { antialias: true });
+    this.gl = canvas.getContext('webgl2', { antialias: true, stencil: true });
     if (!this.gl) return;
     const gl = this.gl;
     const program = gl.createProgram();
@@ -27,7 +28,7 @@ export class Viewer {
     gl.bindAttribLocation(program, 0, 'at');
     gl.linkProgram(program);
     gl.useProgram(program);
-    this.at = Object.fromEntries(['view', 'color', 'eye', 'flat_', 'alpha'].map((n) => [n, gl.getUniformLocation(program, n)]));
+    this.at = Object.fromEntries(['view', 'color', 'eye', 'flat_', 'alpha', 'slit'].map((n) => [n, gl.getUniformLocation(program, n)]));
     gl.enable(gl.DEPTH_TEST);
     this.sides = { before: null, after: null };
     this.holes = null; // every hole there was, open or closed
@@ -38,6 +39,7 @@ export class Viewer {
     this.measuring = false;
     this.marked = null; // a loose piece that is pointed at
     this.walls = null; // how thick the repaired model is, when that's what is shown
+    this.slit = null; // the picture cut open: which way the cut faces, and how far in it is
     this.split = 0.5;
     this.still = false; // on the home page the wheel scrolls the page instead of zooming
     this.turn = [-0.6, 0.35];
@@ -145,6 +147,7 @@ export class Viewer {
     const { eye, view } = this.camera(canvas.width / canvas.height);
     gl.uniformMatrix4fv(this.at.view, false, view);
     gl.uniform3fv(this.at.eye, eye);
+    gl.uniform4fv(this.at.slit, this.slab() || [0, 0, 0, 1]);
     gl.uniform1f(this.at.flat_, 1);
     gl.uniform1f(this.at.alpha, 1);
     gl.uniform3f(this.at.color, 0, 0, 0);
@@ -176,6 +179,7 @@ export class Viewer {
     const d = [0, 1, 2].map((k) => right[k] * a + up[k] * b - back[k]);
     const { v, f } = side;
     let [near, at] = [Infinity, -1];
+    const slab = this.slab();
     for (let t = 0; t < f.length; t += 3) { // Möller and Trumbore's test
       const [i, j, k] = [3 * f[t], 3 * f[t + 1], 3 * f[t + 2]];
       const ax = v[i], ay = v[i + 1], az = v[i + 2];
@@ -191,7 +195,7 @@ export class Viewer {
       const q = (d[0] * qx + d[1] * qy + d[2] * qz) / det;
       if (q < 0 || p + q > 1) continue;
       const s = (gx * qx + gy * qy + gz * qz) / det;
-      if (s > 0 && s < near) { near = s; at = t / 3; }
+      if (s > 0 && s < near && !(slab && eye.reduce((q1, x1, k1) => q1 + (x1 + s * d[k1]) * slab[k1], 0) > slab[3])) { near = s; at = t / 3; }
     }
     return at < 0 ? null : { point: eye.map((x, k) => x + near * d[k]), piece: side.of ? side.of[at] : -1, wall: this.walls && side === this.sides.after ? this.walls.wall[at] : null };
   }
@@ -249,11 +253,11 @@ export class Viewer {
   /** A picture of one side, as a JPEG. */
   async shot(side, w, h) {
     const { canvas } = this;
-    const keep = [this.lit, this.plane, this.ruler, this.marked, this.walls];
-    [this.lit, this.plane, this.ruler, this.marked, this.walls] = [-1, null, [], null, null];
+    const keep = [this.lit, this.plane, this.ruler, this.marked, this.walls, this.slit];
+    [this.lit, this.plane, this.ruler, this.marked, this.walls, this.slit] = [-1, null, [], null, null, null];
     this.paint([w, h], side);
     const out = new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.92)); // takes the picture now, and packs it later
-    [this.lit, this.plane, this.ruler, this.marked, this.walls] = keep;
+    [this.lit, this.plane, this.ruler, this.marked, this.walls, this.slit] = keep;
     this.paint();
     return { bytes: new Uint8Array(await (await out).arrayBuffer()), w, h };
   }
@@ -320,17 +324,19 @@ export class Viewer {
     gl.viewport(0, 0, w, h);
     gl.disable(gl.SCISSOR_TEST);
     gl.clearColor(0.914, 0.886, 0.839, 1); // --stage in style.css
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     if (!this.size || !w || !h) return;
     const { eye, view } = this.camera(w / h);
     gl.uniformMatrix4fv(this.at.view, false, view);
     gl.uniform3fv(this.at.eye, eye);
     const { before, after } = this.sides;
     const cut = only ? (only === 'before' ? w : 0) : before && after ? Math.round(w * this.split) : after ? 0 : w;
+    const slab = this.slab();
     gl.enable(gl.SCISSOR_TEST);
     for (const [side, from, to] of [[before, 0, cut], [after, cut, w]]) {
       if (!side || to <= from) continue;
       gl.scissor(from, 0, to - from, h);
+      gl.uniform4fv(this.at.slit, slab || [0, 0, 0, 1]);
       gl.uniform1f(this.at.flat_, 0);
       gl.uniform1f(this.at.alpha, 1);
       gl.bindVertexArray(side.solid.vao);
@@ -351,7 +357,9 @@ export class Viewer {
       gl.uniform3f(this.at.color, 0.85, 0.06, 0.2);
       gl.bindVertexArray(side.rims.vao);
       gl.drawArrays(gl.LINES, 0, side.rims.n);
+      if (slab && !side.rims.n) this.cap(side, slab);
     }
+    gl.uniform4fv(this.at.slit, [0, 0, 0, 1]);
     gl.disable(gl.SCISSOR_TEST);
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
@@ -389,6 +397,59 @@ export class Viewer {
     }
     gl.disable(gl.BLEND);
     if (!size) this.onpaint();
+  }
+
+  /** The way someone is looking from, level with the ground, unless they look straight down. */
+  facing() {
+    const [a, b] = this.turn;
+    return Math.abs(b) > 1.2 ? [0, 0, Math.sign(b)] : [Math.sin(a), -Math.cos(a), 0];
+  }
+
+  /** The cut as a plane: whatever is past it isn't drawn. */
+  slab() {
+    if (!this.slit || !this.size) return null;
+    const { way, deep } = this.slit;
+    const mid = this.size.reduce((s, x, k) => s + (this.low[k] + x / 2) * way[k], 0);
+    const half = this.size.reduce((s, x, k) => s + Math.abs(x * way[k]) / 2, 0);
+    return [...way, mid + half * (1 - 2 * deep)];
+  }
+
+  /** Fills in the solid part where the cut goes through a closed model. Looking in
+   * through the cut, each place counts the backs and fronts of the surfaces behind it. */
+  cap(side, slab) {
+    const { gl } = this;
+    gl.enable(gl.STENCIL_TEST);
+    gl.disable(gl.DEPTH_TEST);
+    gl.colorMask(false, false, false, false);
+    gl.depthMask(false);
+    gl.stencilFunc(gl.ALWAYS, 0, 255);
+    gl.stencilOpSeparate(gl.BACK, gl.KEEP, gl.KEEP, gl.INCR_WRAP);
+    gl.stencilOpSeparate(gl.FRONT, gl.KEEP, gl.KEEP, gl.DECR_WRAP);
+    gl.bindVertexArray(side.solid.vao);
+    gl.drawElements(gl.TRIANGLES, side.solid.n, gl.UNSIGNED_INT, 0);
+    gl.colorMask(true, true, true, true);
+    gl.depthMask(true);
+    gl.enable(gl.DEPTH_TEST);
+    gl.stencilFunc(gl.NOTEQUAL, 0, 255);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+    const n = slab.slice(0, 3);
+    const u = Math.abs(n[2]) > 0.9 ? [1, 0, 0] : [-n[1], n[0], 0];
+    const w = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+    const r = Math.hypot(...this.size);
+    const mid = this.size.map((x, k) => this.low[k] + x / 2);
+    const off = slab[3] - mid.reduce((s, x, k) => s + x * n[k], 0);
+    const at = [[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([x, y]) => mid.map((m, k) => m + off * n[k] + r * (x * u[k] + y * w[k])));
+    this.lid ||= this.points(new Float32Array(12));
+    gl.bindVertexArray(this.lid.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.lid.buffers[0]);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(at), gl.DYNAMIC_DRAW);
+    gl.uniform4fv(this.at.slit, [0, 0, 0, 1]);
+    gl.uniform1f(this.at.flat_, 1);
+    gl.uniform1f(this.at.alpha, 1);
+    gl.uniform3f(this.at.color, 0.93, 0.55, 0.16);
+    gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
+    gl.disable(gl.STENCIL_TEST);
+    gl.clear(gl.STENCIL_BUFFER_BIT);
   }
 
   camera(wide) {

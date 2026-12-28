@@ -76,7 +76,9 @@
       <details><summary>Is my scan uploaded anywhere?</summary><p>No. The work happens on your device, and the page is blocked from sending anything out. Once it has loaded you can turn off your internet and it still works.</p></details>
       <details><summary>Can I choose which holes to close?</summary><p>Yes. Click a hole on the model to close it or leave it open, and undo it if you change your mind. You can click loose pieces to remove them too. A surface you leave open has no thickness there, so it may not print the way you expect.</p></details>
       <details><summary>Can I check a measurement before I print?</summary><p>Yes. Press Measure, then click two points on the model. It shows the straight distance between them in millimeters.</p></details>
-      <details><summary>Will thin parts print?</summary><p>Press Wall thickness and the parts thinner than 1 mm turn purple. You can change the limit to suit your printer, and point at any spot to see how thick it is there. Making a thin wall thicker is still up to you.</p></details>
+      <details><summary>Will thin parts print?</summary><p>Press Wall thickness and the parts thinner than 1 mm turn purple. You can change the limit to suit your printer, and point at any spot to see how thick it is there. To fix them, open Walls and tick “Make thin walls at least”. The thin parts move outward and the rest stays put.</p></details>
+      <details><summary>Can it hollow a model out to save resin?</summary><p>Yes. Open Walls and tick “Hollow it out”. You choose how thick to leave the walls and how many drain holes to make, so resin or powder can get out. Press See inside to look at the result. It only works once every hole is closed.</p></details>
+      <details><summary>What if my scan is torn, doubled, or missing a side?</summary><p>Scanmender joins edges that face each other across a gap, and trims a second pass that didn’t line up. If the thing is the same on both sides, it copies what’s missing from the other side. If the surface still cuts through itself, you can have it rebuilt from scratch. It always tells you how much of the surface it made up.</p></details>
       <details><summary>Can it smooth out a bumpy scan?</summary><p>Yes, if you ask it to. Smoothing evens out small bumps, keeps sharp edges sharp, and tells you the furthest anything moved. It’s off until you turn it on.</p></details>
       <details><summary>My scan has the table in it. Can that go?</summary><p>Yes. Scanmender can find the floor or table, slice it off and close the cut with a flat base. You can also set the height yourself.</p></details>
       <details><summary>Can it bring back detail my scanner missed?</summary><p>No. It carries the curve around a hole on across the gap, so a hole in a rounded head comes out rounded. It can’t know there was a nose there.</p></details>
@@ -102,6 +104,7 @@
       <ul id="left"></ul>
       <div id="ground" hidden><p>It looks like the ground or a table was scanned too.</p><button id="offground" class="main">Slice it off</button></div>
       <button id="closeall" class="main" hidden>Close every hole</button>
+      <div id="renew" hidden><p>The surface cuts through itself, and patching it didn’t help. We can wrap it in a new one. Very fine detail gets softer.</p><button id="rewrap" class="main">Rebuild the surface</button></div>
       <a id="download" class="main"></a>
       <p class="also"><button id="stl" class="link">Get an STL</button> <button id="pdf" class="link">Save a report (PDF)</button></p>
       <p id="stlnote" class="small" hidden>An STL can’t say what its units are. If your slicer asks, it’s in millimeters.</p>
@@ -120,7 +123,7 @@
         <label><input type="radio" name="holes" value="small" checked> Close small ones, up to <input type="number" id="span" value="10" min="0" step="any" aria-label="Largest hole to close, in millimeters"> mm</label>
         <label><input type="radio" name="holes" value="all"> Close every hole</label>
         <label><input type="radio" name="holes" value="none"> Leave them open</label>
-        <label><input type="checkbox" id="round" checked> Follow the curve around them</label>
+        <label><input type="checkbox" id="round" checked> Follow the curve around them, or copy the other side if it matches</label>
         <p id="holehelp" class="small" hidden>To change one, click it on the model or in this list.</p>
         <ul id="holes" class="list"></ul>
         <button type="button" id="more" class="link" hidden></button>
@@ -148,9 +151,18 @@
         <select id="smooth"><option value="">none</option><option value="light">light</option><option value="strong">strong</option></select>
         <p id="smoothed" class="small" hidden></p>
       </details>
+      <details id="wallbox">
+        <summary>Walls <span id="walled">as they are</span></summary>
+        <label><input type="checkbox" id="thicken"> Make thin walls at least <input type="number" id="thickto" value="1.2" min="0.1" step="any" aria-label="Thinnest a wall may be, in millimeters"> mm</label>
+        <label><input type="checkbox" id="hollow"> Hollow it out, with <input type="number" id="wall" value="2" min="0.3" step="any" aria-label="How thick to leave the walls, in millimeters"> mm walls</label>
+        <label for="drains">Drain holes, for resin and powder <select id="drains"><option value="0">none</option><option value="1" selected>one</option><option value="2">two</option></select></label>
+        <label for="drainwide">Each <input type="number" id="drainwide" value="4" min="1" step="any"> mm across</label>
+        <p id="wallnote" class="small" hidden></p>
+      </details>
       <details id="extras">
         <summary>More options</summary>
         <label><input type="checkbox" id="specks" checked> Remove loose specks</label>
+        <label><input type="checkbox" id="rebuild"> Rebuild the whole surface, for a scan that cuts through itself. Fine detail gets softer</label>
         <label><input type="checkbox" id="bed"> Stand it at zero height</label>
         <label><input type="checkbox" id="fewer"> Reduce to <input type="number" id="target" value="200000" min="100" step="1000" aria-label="Triangles to reduce to"> triangles</label>
       </details>
@@ -171,8 +183,9 @@
     <p id="truth" hidden><label for="true">It’s really</label> <input type="number" id="true" min="0" step="any" inputmode="decimal"> <select id="trueunit" aria-label="Unit"><option>mm</option><option>cm</option><option>in</option><option>ft</option><option>m</option></select> <button class="main">Resize</button></p>
   </form>
   <form id="limit" hidden><label for="least">Thin means under</label> <input type="number" id="least" value="1" min="0.05" step="any" inputmode="decimal"> mm</form>
-  <p id="tools" hidden><button id="measure" class="plain" aria-pressed="false">Measure</button> <button id="walls" class="plain" aria-pressed="false">Wall thickness</button></p>
-  <p id="key" hidden><span class="red">Open edges</span> <span class="blue" id="keynew">New surface</span> <span class="thin" id="keythin" hidden></span> <span class="nearly" id="keynearly" hidden></span> <span class="orange">Inside</span> <button id="home" class="link">Reset view</button></p>
+  <form id="depth" hidden><label for="deep">How far in</label> <input type="range" id="deep" min="0" max="1000" value="500"></form>
+  <p id="tools" hidden><button id="measure" class="plain" aria-pressed="false">Measure</button> <button id="walls" class="plain" aria-pressed="false">Wall thickness</button> <button id="inside" class="plain" aria-pressed="false">See inside</button></p>
+  <p id="key" hidden><span class="red">Open edges</span> <span class="blue" id="keynew">New surface</span> <span class="thin" id="keythin" hidden></span> <span class="nearly" id="keynearly" hidden></span> <span class="orange" id="keyin">Inside</span> <button id="home" class="link">Reset view</button></p>
 </section>
 </main>
 <input type="file" id="file" accept=".stl,.obj,.ply,.glb,.3mf" hidden>

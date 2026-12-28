@@ -231,8 +231,9 @@ function film(pts, n, tris, cot) {
 
 /** Closes every hole that `wanted` accepts. `box` gives the walls and flat base
  * for an open underside that no patch can cover without cutting through it.
- * `round` says which holes may follow the surface around them. */
-export function fillHoles(v, f, wanted, box = null, round = () => true) {
+ * `round` says which holes may follow the surface around them. With `slab`, a wide
+ * opening whose patch cuts through always gets the base, whatever that cuts. */
+export function fillHoles(v, f, wanted, box = null, round = () => true, slab = false) {
   const nv = v.length / 3;
   const edges = new Edges(f, nv);
   const loops = rimLoops(f, edges.rims());
@@ -328,9 +329,9 @@ export function fillHoles(v, f, wanted, box = null, round = () => true) {
     const long = Math.max(...model.size);
     const bad = box ? patches.filter((p, i) => now[i] > 10 && p.rim.span > 0.15 * long).sort((a, b) => b.rim.span - a.rim.span).slice(0, 4) : [];
     if (bad.length) {
-      for (const p of bad) { p.was = p.use; p.box = box(v, p.ring); if (p.box) p.use = 'box'; }
+      for (const p of bad) { p.was = p.use; p.box = box(v, p.ring, slab); if (p.box) p.use = 'box'; }
       const boxed = cuts(build());
-      patches.forEach((p, i) => { if (p.use === 'box' && boxed[i] > now[i] / 3) p.use = p.was; });
+      patches.forEach((p, i) => { if (p.use === 'box' && boxed[i] > now[i] / 3 && !(slab && p.rim.span > 0.4 * long)) p.use = p.was; });
       mesh = build();
     }
   }

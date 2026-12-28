@@ -7,6 +7,10 @@ whole scenes and not objects, so a third to a half of the surface has to be made
 - **Small Panel:** another front-only relief. Its surface also twists over itself, so part of it has to be taken out first.
 - **Old jet engines:** a phone scan of a room, in more than 1,300 pieces with over 2,800 holes. It isn't one object.
 
+The page offers to rebuild these: it gives an open sheet a slab behind it and wraps everything in a new surface, on a grid of about 400 steps
+along the longest side. With that, all three pass every check. The two reliefs come out as solid slabs with their carving on the front. The room
+is still a room, and nobody should expect a useful print of it. This isn't in the table, because it's off until someone asks for it.
+
 With only small holes closed, as the page starts out, 16 scans aren't ready. That's nearly always a missing underside, which is left open
 until someone chooses to close it.
 

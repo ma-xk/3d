@@ -7,10 +7,10 @@ import { read } from '../../engine/read.js';
 import { partTwins, shareCorners } from '../../engine/repair.js';
 import { writeSTL } from '../../engine/write.js';
 import { apart, scatter, sum } from './apart.js';
-import { fileOf, scans } from './list.mjs';
+import { fileOf, fresh, scans } from './list.mjs';
 
 const [id, size, folder] = process.argv.slice(2);
-const scan = scans.find((s) => s.id === id);
+const scan = [...scans, ...fresh].find((s) => s.id === id);
 const out = { id, size };
 const say = () => console.log(JSON.stringify(out));
 const short = (m) => ({ triangles: m.triangles, holes: m.holes.length, widest: m.holes[0]?.span ?? 0, openEdges: m.openEdges, crowded: m.crowdedEdges, pieces: m.shells, crossings: m.crossings, closed: m.closed, size: m.size });

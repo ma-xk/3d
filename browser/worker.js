@@ -1,7 +1,7 @@
 // Runs the engine off the page's main thread, so the page never freezes.
 import { clean, guess, inspect, prepare } from './engine/clean.js';
 import { findFloor, turnUp } from './engine/cut.js';
-import { bounds, firstFaces, measure, shells } from './engine/mesh.js';
+import { bounds, containers, firstFaces, measure, shellVolumes, shells } from './engine/mesh.js';
 import { ReadError, UNITS, read } from './engine/read.js';
 import { partTwins, shareCorners } from './engine/repair.js';
 import { bands, thickness } from './engine/thick.js';
@@ -37,6 +37,14 @@ function sort(before, after) {
  * given as it was before smoothing, since a repair looks for it there. */
 function pieces(v, f, was) {
   const parts = shells(f, v.length / 3);
+  if (parts.n > 1) { // the inside of a hollow piece belongs to it
+    const vol = shellVolumes(v, f, parts);
+    const within = containers(v, f, parts, vol);
+    const to = Array.from(vol, (x, i) => (x < 0 && within[i] >= 0 ? within[i] : i));
+    const left = [...new Set(to)];
+    parts.of = parts.of.map((i) => left.indexOf(to[i]));
+    parts.size = left.map((i) => to.reduce((s, x, j) => s + (x === i ? parts.size[j] : 0), 0));
+  }
   const all = Array.from(parts.size, (triangles) => ({ triangles, first: Infinity, lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] }));
   for (let h = 0; h < f.length; h++) {
     const p = all[parts.of[(h / 3) | 0]];

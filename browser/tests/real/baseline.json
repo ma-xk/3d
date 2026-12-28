@@ -7,8 +7,8 @@
  },
  "3348342 small": {
   "grade": 1,
-  "crossings": 205,
-  "lost": 0.00015980782832294199,
+  "crossings": 192,
+  "lost": 0.000169805009191451,
   "stl": true
  },
  "3895217 all": {
@@ -38,13 +38,13 @@
  "5101827 all": {
   "grade": 2,
   "crossings": 0,
-  "lost": 1.3616517653328776e-8,
+  "lost": 1.3600350591487045e-8,
   "stl": true
  },
  "5101827 small": {
   "grade": 1,
   "crossings": 0,
-  "lost": 1.3600350591487045e-8,
+  "lost": 1.3585964774958466e-8,
   "stl": true
  },
  "5101908 all": {
@@ -74,13 +74,13 @@
  "5102757 all": {
   "grade": 2,
   "crossings": 0,
-  "lost": 2.0995422902295676e-8,
+  "lost": 2.0984288582606166e-8,
   "stl": true
  },
  "5102757 small": {
   "grade": 1,
   "crossings": 0,
-  "lost": 2.0995422902295676e-8,
+  "lost": 2.0984288582606166e-8,
   "stl": true
  },
  "5102772 all": {
@@ -235,7 +235,7 @@
  },
  "10309203 small": {
   "grade": 1,
-  "crossings": 3058,
+  "crossings": 3050,
   "lost": 1.8578388747734366e-8,
   "stl": true
  },
@@ -397,13 +397,13 @@
  },
  "10379837 all": {
   "grade": 1,
-  "crossings": 36411,
+  "crossings": 34681,
   "lost": 0.018906145582400502,
   "stl": true
  },
  "10379837 small": {
   "grade": 1,
-  "crossings": 2531,
+  "crossings": 2369,
   "lost": 0.02263022067767918,
   "stl": true
  },

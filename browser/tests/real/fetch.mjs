@@ -1,11 +1,11 @@
-// Downloads the scans in scans.json into files/ and checks each one.
+// Downloads the scans in scans.json and fresh.json into files/ and checks each one.
 //   node tests/real/fetch.mjs
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { fileOf, scans } from './list.mjs';
+import { fileOf, fresh, scans } from './list.mjs';
 
 mkdirSync(new URL('files/', import.meta.url), { recursive: true });
-const wanted = scans.flatMap((s) => [s.file, s.filled].filter(Boolean).map((f) => [fileOf(s, f), f]));
+const wanted = [...scans, ...fresh].flatMap((s) => [s.file, s.filled].filter(Boolean).map((f) => [fileOf(s, f), f]));
 const right = (bytes, f) => createHash('md5').update(bytes).digest('hex') === f.md5;
 let failed = 0;
 const next = async () => {

@@ -1,12 +1,17 @@
 // The whole job: a scan goes in, a checked 3MF and a report come out.
 import { ON, box, flatBase, slice, turnUp } from './cut.js';
-import { bounds, dist, keepFaces, measure, shells } from './mesh.js';
+import { Edges, bounds, describeRim, dist, keepFaces, len, measure, next, normal, shells } from './mesh.js';
 import { countCrossings } from './cross.js';
-import { fillHoles } from './fill.js';
+import { fillHoles, rimLoops } from './fill.js';
 import * as fix from './repair.js';
 import { ReadError, UNITS, UNIT_NAMES, threeMF } from './read.js';
+import { hollow } from './hollow.js';
+import { rebuild } from './rebuild.js';
 import { smallHole } from './small.js';
+import { bridge, trimLayers } from './stitch.js';
+import { mirrorPatch } from './mirror.js';
 import { STRENGTHS, smooth } from './smooth.js';
+import { thicken } from './thicken.js';
 import { write } from './write.js';
 
 export const DEFAULTS = {
@@ -16,8 +21,15 @@ export const DEFAULTS = {
   specks: 0.01, // drop pieces smaller than this share of the main one
   holes: null, // mm across; null means small for its size, Infinity closes every hole
   round: true, // let a patch follow the surface around its hole
+  stitch: true, // join edges that face each other, and trim second passes over the same surface
+  mirror: true, // fill wide holes with a copy of the other side, if both sides match. Needs `round`
+  rebuild: false, // wrap it in a new skin, for a surface that cuts through itself
   smooth: '', // light or strong; the edges stay
   target: 0, // triangles to reduce to; 0 keeps them all
+  thicken: 0, // mm; walls thinner than this are made this thick
+  hollow: 0, // mm; how thick to leave the walls of a hollowed model, 0 for solid
+  drains: 1, // holes to let resin or powder out
+  drainWide: 4, // mm
   bed: false, // move the lowest point to z = 0
   up: null, // which way in the scan is up: [x, y, z]
   cut: 0, // mm to slice off the bottom, once it is upright
@@ -101,6 +113,16 @@ function even(v, f, strength, long, still) {
 }
 
 export async function clean(file, options = {}, tell = () => {}, simplify = null) {
+  const r = await repair(file, options, tell, simplify);
+  if (r.ready || !r.stitched || options.rebuild) return r;
+  // Joining and copying help most broken scans, but not every one. If this one
+  // isn't ready, see how it does without.
+  const other = await repair(file, { ...options, mirror: false, stitch: false }, tell, simplify);
+  const rank = (x) => (x.ready ? 0 : 1e12) + x.after.openEdges * 1e6 + (x.after.crossings ?? 1e6);
+  return rank(other) < rank(r) ? other : r;
+}
+
+async function repair(file, options, tell, simplify) {
   const o = { ...DEFAULTS, ...options };
   const steps = [];
   const step = (title, text, changed = true) => steps.push({ title, text, changed });
@@ -164,6 +186,10 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
   const filled = { holes: 0, added: 0, area: 0, boxed: 0, rounded: 0 };
   const base = { added: 0, area: 0 };
   const flat = (rim, ids) => floor !== null && ids.every((a) => Math.abs(v[3 * a + 2] - floor) <= ON);
+  let joined = 0; // rims that faced each other
+  let copied = 0; // triangles taken from the other side
+  let areaCopied = 0;
+  let layers = 0; // second passes over the same surface
   const holes = []; // every hole there was to close, for the page to show
   const settle = () => {
     const u = fix.untangle(v, f);
@@ -197,11 +223,44 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
       base.added += b.added;
       base.area += b.area;
     }
-    const filling = fillHoles(v, f, (rim, ids) => {
-      const yes = shut(rim, ids);
-      if (list && !flat(rim, ids)) list.push({ center: rim.center, span: rim.span, close: yes, ...outline(v, ids) });
-      return yes;
-    }, box, (rim, ids) => o.round && !flat(rim, ids));
+    let plain = null; // the surface without anything joined
+    let mine = null; // the points of the rims to close, from before they were joined
+    if (list) {
+      mine = new Set();
+      const around = [];
+      for (const loop of rimLoops(f, new Edges(f, v.length / 3).rims())) {
+        const ids = loop.map((h) => f[h]);
+        const rim = describeRim(v, ids, loop.reduce((s, h) => s + dist(v, f[h], f[next(h)]), 0));
+        const yes = shut(rim, ids);
+        if (yes) { if (rim.span > 0.12 * Math.max(...before.size)) around.push(ids); for (const a of ids) mine.add(a); }
+        if (!flat(rim, ids)) list.push({ center: rim.center, span: rim.span, close: yes, ...outline(v, ids) });
+      }
+      if (mine.size) {
+        plain = f;
+        const m = o.mirror && o.round && around.length ? mirrorPatch(v, f, around) : null;
+        if (m) {
+          copied = m.f.length / 3 - f.length / 3;
+          filled.added += copied;
+          for (let t = f.length; t < m.f.length; t += 3) areaCopied += len(normal(m.v, m.f[t], m.f[t + 1], m.f[t + 2])) / 2;
+          filled.area += areaCopied;
+          ({ v, f } = m);
+          for (const a of m.rim) mine.add(a);
+        }
+        if (o.stitch) {
+          const b = bridge(v, f, (ids) => ids.every((a) => mine.has(a)) && !flat(null, ids));
+          f = b.f;
+          joined = b.joined;
+        }
+      }
+    }
+    const fill = () => fillHoles(v, f, (rim, ids) => (mine ? ids.every((a) => mine.has(a)) : shut(rim, ids)), box, (rim, ids) => o.round && !flat(rim, ids), o.rebuild);
+    let filling = fill();
+    if (joined && !copied && filling.boxed && !o.rebuild) { // a flat base is the last resort, so see if it's needed without the joins
+      const kept = f;
+      f = plain;
+      const other = fill();
+      if (other.boxed < filling.boxed) { filling = other; joined = 0; } else f = kept;
+    }
     v = filling.v;
     f = filling.f;
     filled.holes += filling.filled;
@@ -209,7 +268,7 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
     filled.area += filling.invented;
     filled.boxed += filling.boxed;
     filled.rounded += filling.rounded;
-    if (filling.boxed || filling.rounded) { // a new base makes the model taller, and so can a rounded top. Both are meant.
+    if (filling.boxed || filling.rounded || (list && copied)) { // a new base makes the model taller, and so can a rounded top. Both are meant.
       const size = bounds(v, f).size;
       const by = Math.hypot(...size.map((x, k) => x - wanted[k]));
       if (by > Math.max(0.05, 0.005 * Math.max(...wanted))) grew = true;
@@ -218,6 +277,15 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
     }
     return filling.filled;
   };
+  if (any && o.stitch) { // while every piece still faces the way it was scanned
+    const l = trimLayers(v, f);
+    if (l.trimmed) {
+      layers = l.trimmed;
+      ({ v, f } = fix.compact(v, l.f));
+      wanted = bounds(v, f).size;
+      grew = true;
+    }
+  }
   for (let round = 0; round < 4; round++) {
     const t = settle();
     if (round === 0 && tangle.removed) { // loose flaps can stick out, so removing them may change the size
@@ -279,9 +347,26 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
   const kept = holes.filter((h) => !h.close && chosen(o.picks, h)).length;
   step('Holes', !any ? 'Left open, as you asked.' : filled.holes ? `Closed ${many(filled.holes, 'hole')} with ${many(filled.added, 'new triangle')}.${filled.boxed ? ' The open underside got a flat base.' : ''}${filled.rounded ? ` ${filled.rounded === filled.holes ? (filled.holes === 1 ? 'It follows' : 'They follow') : `${n(filled.rounded)} of them ${filled.rounded === 1 ? 'follows' : 'follow'}`} the curve of the surface around ${filled.rounded === 1 ? 'it' : 'them'}.` : ''}${taller}${kept ? ` Left ${many(kept, 'other')} open, as you asked.` : ''}` : before.holes.length ? 'None small enough to close.' : 'None.', filled.holes > 0);
 
+  if (layers) step('Second passes', `Trimmed ${many(layers, 'layer')} that lay on top of the same surface, and kept the parts that fill its holes.`);
+  if (copied) step('Mirrored', 'Both sides of it match, so what was missing on one side was copied from the other.');
+  if (joined) step('Gaps', `Joined ${many(joined, 'pair')} of edges that faced each other across a narrow gap.`);
   if (rebuilt) step('Overlaps', `Rebuilt ${many(rebuilt, 'triangle')} that cut through others or sat next to them.`);
 
-  let traced = { v, f }; // the points where the scan had them, to tell its own triangles from ours
+  let skin = 0; // how fine the new skin is, if it got one
+  if (o.rebuild) {
+    tell('Rebuilding the surface', 0.64);
+    const m = measure(v, f);
+    const r = m.closed ? rebuild(v, f) : null;
+    if (r) {
+      ({ v, f } = r);
+      skin = r.cell;
+      const size = bounds(v, f).size;
+      if (size.some((x, k) => Math.abs(x - wanted[k]) > 0.01)) { grew = true; wanted = size; }
+      step('Rebuilt', `Wrapped the whole model in a new surface. Details smaller than about ${mm(skin)} mm are gone, and sharp edges are a little softer.`);
+    } else step('Rebuilt', m.closed ? 'Left as it was. There was nothing solid to wrap.' : 'Left as it was, because it still has open holes.', false);
+  }
+
+  let traced = skin ? null : { v, f }; // the points where the scan had them, to tell its own triangles from ours
   let rough = false; // smoothing was asked for and couldn't be done
   if (STRENGTHS[o.smooth]) {
     tell('Smoothing', 0.65);
@@ -309,6 +394,41 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
     uncross();
     traced = null;
     step('Fewer triangles', `Went from ${n(from)} to ${n(f.length / 3)}.`);
+  }
+  const onFloor = (i) => floor !== null && Math.abs(v[3 * i + 2] - floor) <= ON;
+  const notes = [];
+  if (o.thicken > 0) {
+    tell('Thickening thin walls', 0.68);
+    const share = (x) => (x === 0 ? 'None' : x < 0.001 ? 'Under 0.1%' : `${(100 * x).toFixed(x < 0.1 ? 1 : 0)}%`);
+    const was = bounds(v, f).size;
+    const r = thicken(v, f, o.thicken, onFloor);
+    if (r && r.first > 0 && r.v !== v) {
+      v = r.v;
+      const size = bounds(v, f).size;
+      if (size.some((x, k) => Math.abs(x - was[k]) > 0.01)) { grew = true; wanted = wanted.map((x, k) => x + size[k] - was[k]); }
+      step('Thin walls', `${share(r.first)} of the surface was thinner than ${+o.thicken} mm. ${r.thin > 1e-4 ? `Now ${share(r.thin).toLowerCase()} is.` : 'Now none of it is.'} The thin parts were moved outward to make room.`);
+      if (r.thin > 0.002) notes.push(`Some walls are still thinner than ${+o.thicken} mm. There wasn’t room to thicken them.`);
+    } else step('Thin walls', r ? `Nothing was thinner than ${+o.thicken} mm.` : 'Left as they were. We ran out of time.', false);
+  }
+  if (o.hollow > 0) {
+    tell('Hollowing it out', 0.7);
+    const m = measure(v, f);
+    const solid = m.volume;
+    const h = m.closed && m.facing === 'outward' ? hollow(v, f, { wall: o.hollow, holes: o.drains, wide: o.drainWide }) : null;
+    if (h) {
+      const was = traced && h.v.slice();
+      if (was) was.set(traced.v); // the lining is new, and the rest is still the scan
+      ({ v, f } = fix.compact(h.v, h.f));
+      if (was) traced = fix.compact(was, h.f);
+      const saved = solid ? h.volume / solid : 0;
+      step('Hollow', `Hollowed it out, with walls at least ${+o.hollow} mm thick. That takes ${(100 * saved).toFixed(0)}% less material.${h.holes ? ` Made ${many(h.holes, 'drain hole')}, ${+o.drainWide} mm across.` : ''}${h.sealed ? ` Left ${many(h.sealed, 'pocket')} solid, because no drain hole fits there.` : ''}`);
+      if (!o.drains) notes.push('It’s hollow, with no way in or out. If you print in resin or powder, add a drain hole.');
+      else if (h.holes < o.drains) notes.push(`Only ${many(h.holes, 'drain hole')} fit.`);
+    } else {
+      const why = m.closed ? `It isn’t thick enough to hollow out with ${+o.hollow} mm walls${o.drains ? ` and a ${+o.drainWide} mm drain hole` : ''}, so it’s still solid.` : 'It can’t be hollowed out until every hole is closed, so it’s still solid.';
+      step('Hollow', why, false);
+      notes.push(why);
+    }
   }
   if (o.bed) {
     const low = bounds(v, f).lo[2];
@@ -347,11 +467,13 @@ export async function clean(file, options = {}, tell = () => {}, simplify = null
   if (after.shells - after.cavities > 1) left.push(`It is in ${n(after.shells - after.cavities)} separate pieces. Pieces that don’t touch will print apart. Click a loose one on the model to remove it.`);
   for (const c of checks) if (!c.ok && c.text.startsWith('It is the s')) left.push(`The size changed from ${wanted.map(mm).join(' × ')} mm to ${after.size.map(mm).join(' × ')} mm.`);
   if (rough) left.push('We couldn’t smooth this one without making the surface cut through itself, so it isn’t smoothed.');
+  left.push(...notes);
   const invented = after.area ? filled.area / after.area : 0;
 
   tell('Done', 1);
-  return {
+  return { stitched: Boolean(joined || layers || copied),
     ready: checks.every((c) => c.ok), before, after, steps, checks, left, invented, bytes, scan, traced,
+    rebuilt: skin,
     base: after.area ? base.area / after.area : 0,
     holes: holes.sort((a, b) => b.span - a.span),
     mesh: { v: back.v, f: back.f }, unit: UNIT_NAMES[unit], notes: file.notes,

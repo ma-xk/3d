@@ -214,8 +214,10 @@ function knotted(P) {
 }
 
 /** Closes an open underside with walls straight down from its rim and a flat
- * base. `ring` runs the way the new surface should. Null if that can't be done. */
-export function box(v, ring) {
+ * base. `ring` runs the way the new surface should. Null if that can't be done.
+ * With `rough` the base keeps the outline of a ragged rim, folds and all, for
+ * someone who will wrap the result in a new surface anyway. */
+export function box(v, ring, rough = false) {
   const n = ring.length;
   const at = (a) => [v[3 * a], v[3 * a + 1], v[3 * a + 2]];
   const N = [0, 0, 0];
@@ -232,9 +234,10 @@ export function box(v, ring) {
   // A ragged rim can fold over itself. Evening it out undoes that, as long as it still covers the opening.
   const all = P.map((_, i) => i);
   const whole = area2(P, all);
+  const real = P;
   for (let more = 1; knotted(P); more *= 2) {
     for (let k = 0; k < more; k++) P = P.map((p, i) => { const [a, b] = [P[(i + n - 1) % n], P[(i + 1) % n]]; return [p[0] / 2 + (a[0] + b[0]) / 4, p[1] / 2 + (a[1] + b[1]) / 4]; });
-    if (area2(P, all) < 0.85 * whole) return null;
+    if (area2(P, all) < (rough ? 0.5 : 0.85) * whole) return null;
   }
   // Go below everything that hangs over the base.
   let floor = Math.max(...ring.map((a) => deep(at(a))));
@@ -243,6 +246,7 @@ export function box(v, ring) {
   floor += 0.01 * wide;
   const tris = ears(P, all);
   if (!tris) return null;
+  if (rough) P = real;
   const flat = new Float64Array(P.flatMap(([x, y]) => [0, 1, 2].map((k) => x * u[k] + y * w[k] + floor * down[k])));
   const fine = refine(flat, n, tris, () => false, null, false);
   const pts = [...ring.flatMap(at), ...fine.pts];

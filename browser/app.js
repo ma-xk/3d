@@ -30,6 +30,7 @@ let past = [];
 let future = [];
 let thin = false; // the model is painted by thickness
 let found = null; // and what that showed
+let open_ = false; // the model is cut open to look inside
 let kept = 50; // where the divider was before that
 let every = false; // list every hole, not just the widest
 
@@ -56,6 +57,7 @@ function open(name, bytes, now = true) {
   shown = null;
   tape(false);
   paint(false);
+  slit(false);
   past = [];
   future = [];
   every = false;
@@ -154,8 +156,8 @@ function sizes(size) {
 }
 
 // Undo keeps every set of choices. The repair always starts from the scan, so going back is exact.
-const RULES = ['unit', 'span', 'target', 'down', 'cut', 'smooth'];
-const TICKS = ['specks', 'bed', 'fewer', 'round'];
+const RULES = ['unit', 'span', 'target', 'down', 'cut', 'smooth', 'thickto', 'wall', 'drains', 'drainwide'];
+const TICKS = ['specks', 'bed', 'fewer', 'round', 'thicken', 'hollow', 'rebuild'];
 function look() {
   return { rule: document.querySelector('[name=holes]:checked').value, picks, drops, floor, scale, note: $('floornote').hidden ? '' : $('floornote').textContent, ...Object.fromEntries([...RULES.map((id) => [id, $(id).value]), ...TICKS.map((id) => [id, $(id).checked])]) };
 }
@@ -247,6 +249,11 @@ function run() {
     drops,
     round: $('round').checked,
     smooth: $('smooth').value,
+    rebuild: $('rebuild').checked,
+    thicken: $('thicken').checked ? Math.max(0.1, +$('thickto').value || 0) : 0,
+    hollow: $('hollow').checked ? Math.max(0.3, +$('wall').value || 0) : 0,
+    drains: +$('drains').value,
+    drainWide: Math.max(1, +$('drainwide').value || 0),
     target: $('fewer').checked ? Math.max(100, Math.round(+$('target').value) || 0) : 0,
   } });
 }
@@ -273,8 +280,10 @@ function cleaned(r) {
   $('closeall').hidden = !r.after.holes.length || document.querySelector('[name=holes]:checked').value === 'all';
   const ground = scan.ground && !floor && !(+$('cut').value > 0);
   $('ground').hidden = !ground;
+  const wrap = r.after.closed && !r.checks[5].ok && !$('rebuild').checked; // closed, but it cuts through itself
+  $('renew').hidden = !wrap;
   $('closeall').className = ground ? 'plain' : 'main'; // whatever helps most stands out, and the download steps back
-  $('download').className = $('closeall').hidden && !ground ? 'main' : 'plain';
+  $('download').className = $('closeall').hidden && !ground && !wrap ? 'main' : 'plain';
 
   viewer.set('before', r.pictures[0]);
   viewer.set('after', r.pictures[1]);
@@ -291,6 +300,10 @@ function cleaned(r) {
   const even = $('smooth').value && r.steps.find((s) => s.title === 'Smoothing');
   $('smoothed').hidden = !even;
   $('smoothed').textContent = even ? even.text : '';
+  const walls = r.steps.filter((s) => s.title === 'Thin walls' || s.title === 'Hollow');
+  $('walled').textContent = [$('thicken').checked && 'thickened', $('hollow').checked && (walls.some((s) => s.title === 'Hollow' && s.changed) ? 'hollow' : 'solid')].filter(Boolean).join(', ') || 'as they are';
+  $('wallnote').hidden = !walls.length;
+  $('wallnote').textContent = walls.map((s) => s.text).join(' ');
   if (thin) measureWalls();
   for (const id of ['tags', 'line', 'split', 'key']) $(id).hidden = false;
   $('report').hidden = example;
@@ -415,6 +428,19 @@ function paint(on) {
   place();
 }
 
+/** Cuts the picture open, facing whoever is looking, to show what's inside. */
+function slit(on) {
+  if (on === open_) return;
+  open_ = on;
+  if (on) { tape(false); viewer.slit = { way: viewer.facing(), deep: 0.5 }; $('deep').value = 500; } else viewer.slit = null;
+  $('inside').setAttribute('aria-pressed', on);
+  $('inside').textContent = on ? 'Close it up' : 'See inside';
+  $('depth').hidden = !on;
+  $('limit').classList.toggle('up', on);
+  $('tip').hidden = true;
+  viewer.draw();
+}
+
 function measureWalls() {
   found = null;
   worker.postMessage({ job, thin: least() });
@@ -440,7 +466,7 @@ function verdict(w) {
 
 /** Measuring: two clicks on the model, and the straight distance between them. */
 function tape(on, teach = false) {
-  if (on) paint(false);
+  if (on) { paint(false); slit(false); }
   teaching = teach;
   ask(false);
   viewer.measuring = on;
@@ -516,7 +542,7 @@ async function pdf() {
     });
     const [before, after] = [await viewer.shot('before', 1000, 730), await viewer.shot('after', 1000, 730)];
     const share = (x) => `${(100 * x).toFixed(x < 0.1 ? 1 : 0)}%`;
-    const surface = r.painted ? [[$('smooth').value ? 'Scanned, then smoothed' : 'Scanned', share(1 - r.invented - r.base)], ['Made to close holes', share(r.invented)], ...(r.base ? [['Flat base', share(r.base)]] : [])] : [['', 'The triangles were reduced, so none of them is exactly as it was scanned.']];
+    const surface = r.painted ? [[$('smooth').value ? 'Scanned, then smoothed' : 'Scanned', share(1 - r.invented - r.base)], ['Made to close holes', share(r.invented)], ...(r.base ? [['Flat base', share(r.base)]] : [])] : [['', `The ${r.rebuilt ? 'surface was rebuilt' : 'triangles were reduced'}, so no triangle is exactly as it was scanned.`]];
     const blob = await report({
       name: $('name').textContent, date: new Date().toLocaleDateString('en-US', { dateStyle: 'long' }), ready: r.ready, painted: r.painted, size: $('size').textContent, logo, before, after, surface,
       rows: rows(r.before, r.after), checks: r.checks, steps: r.steps.filter((s) => s.changed).map((s) => [s.title, s.text]), left: [...r.left, ...(found ? [`${verdict(found)}.`] : []), ...r.notes],
@@ -546,6 +572,7 @@ for (const b of document.querySelectorAll('.sample')) b.onclick = () => (example
 $('split').oninput = place;
 $('home').onclick = () => viewer.home();
 $('closeall').onclick = () => { document.querySelector('[name=holes][value=all]').checked = true; picks = []; changed(); };
+$('rewrap').onclick = () => { $('rebuild').checked = true; changed(); };
 $('offground').onclick = () => { $('floorbox').open = true; $('floor').click(); };
 $('resize').onclick = () => { sizing = true; sizes(result?.after.size); $('unit').focus(); };
 $('teach').onclick = () => { tape(true, true); if ($('stage').getBoundingClientRect().top < 0) scrollTo(0, 0); };
@@ -563,7 +590,9 @@ $('real').onsubmit = (e) => {
 $('mainonly').onclick = () => drop(result.pieces.map((_, i) => i).slice(1));
 $('measure').onclick = () => tape(!viewer.measuring);
 $('walls').onclick = () => paint(!thin);
-$('limit').onsubmit = (e) => e.preventDefault();
+$('inside').onclick = () => slit(!open_);
+$('deep').oninput = () => { viewer.slit.deep = +$('deep').value / 1000; viewer.draw(); };
+for (const id of ['limit', 'depth']) $(id).onsubmit = (e) => e.preventDefault();
 $('least').onchange = () => { $('least').value = least(); measureWalls(); };
 $('span').onfocus = () => { document.querySelector('[name=holes][value=small]').checked = true; };
 $('choices').onchange = (e) => {
@@ -627,7 +656,7 @@ function deep(hit, x, y) {
   tipAt(x, y);
 }
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { if (viewer.measuring) tape(false); paint(false); }
+  if (e.key === 'Escape') { if (viewer.measuring) tape(false); paint(false); slit(false); }
   if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z' && !$('tool').hidden && !e.target.matches?.('input[type=number]')) { e.preventDefault(); if (e.shiftKey) go(future, past); else go(past, future); }
 });
 addEventListener('load', () => setTimeout(() => import('./report.js').catch(() => {}), 1500)); // so that it's here if the internet isn't

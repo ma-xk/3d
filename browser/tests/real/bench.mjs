@@ -1,14 +1,14 @@
 // Runs every scan twice: as the page starts out, and with every hole closed.
-//   node tests/real/bench.mjs [tune|held|all] [out.json] [folder for the 3MFs]
+//   node tests/real/bench.mjs [tune|held|all|fresh] [out.json] [folder for the 3MFs]
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { scans } from './list.mjs';
+import { fresh, scans } from './list.mjs';
 
 const [set = 'all', to = 'results.json', folder = ''] = process.argv.slice(2);
 if (folder) mkdirSync(folder, { recursive: true });
 const LIMIT = 150; // seconds for one repair and its measuring
-const jobs = scans.filter((s) => set === 'all' || s.set === set).flatMap((s) => ['small', 'all'].map((size) => [s, size])).sort((a, b) => b[0].file.bytes - a[0].file.bytes);
+const jobs = (set === 'fresh' ? fresh : scans).filter((s) => set === 'all' || s.set === set).flatMap((s) => ['small', 'all'].map((size) => [s, size])).sort((a, b) => b[0].file.bytes - a[0].file.bytes);
 const results = [];
 const run = (s, size) => new Promise((done) => {
   const child = spawn(process.execPath, [fileURLToPath(new URL('one.mjs', import.meta.url)), s.id, size, ...(folder ? [folder] : [])]);
