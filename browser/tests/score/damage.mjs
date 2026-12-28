@@ -73,11 +73,11 @@ export function wreck(m, kind, seed) {
 
 export const volume = ({ v, f }) => { const x = shellVolumes(v, f, shells(f, v.length / 3)); return Array.from(x.volume || x).reduce((s, y) => s + y, 0); };
 
-export async function damage(name, options = {}, only = kinds) {
+export async function damage(name, options = {}, only = kinds, seed = 0) {
   const truth = await known(name);
   const out = [];
   for (const kind of only) {
-    const hurt = wreck(truth, kind, 101 + 7 * kinds.indexOf(kind) + name.length);
+    const hurt = wreck(truth, kind, 101 + 7 * kinds.indexOf(kind) + name.length + 1000 * seed);
     const start = performance.now();
     const row = { part: 'damage', name: `${name} ${kind}` };
     try {

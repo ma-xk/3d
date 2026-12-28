@@ -1,15 +1,16 @@
 // Draws the scan before and after with the same camera, split by a divider.
 const VERTEX = `#version 300 es
-uniform mat4 view; in vec3 at; out vec3 where;
-void main() { gl_Position = view * vec4(at, 1.0); where = at; }`;
+uniform mat4 view; in vec3 at, ink; in vec2 on; out vec3 where, own; out vec2 spot;
+void main() { gl_Position = view * vec4(at, 1.0); where = at; own = ink; spot = on; }`;
 const SOLID = `#version 300 es
-precision highp float; uniform vec4 slit; uniform vec3 color, eye; uniform float flat_, alpha; in vec3 where; out vec4 ink;
+precision highp float; uniform vec4 slit; uniform vec3 color, eye; uniform float flat_, alpha; uniform int kind; uniform sampler2D picture; in vec3 where, own; in vec2 spot; out vec4 ink;
 void main() {
   if (dot(where, slit.xyz) > slit.w) discard;
   if (flat_ > 0.5) { ink = vec4(color, alpha); return; }
   vec3 n = normalize(cross(dFdx(where), dFdy(where))), e = normalize(eye - where);
   float lit = abs(dot(n, e));
-  ink = vec4((gl_FrontFacing ? color : vec3(0.93, 0.55, 0.16)) * (0.34 + 0.72 * lit), 1.0);
+  vec3 face = kind == 2 ? texture(picture, spot).rgb : kind == 1 ? own : color; // colors were lit when they were scanned
+  ink = vec4(gl_FrontFacing ? face * (kind > 0 ? 0.72 + 0.32 * lit : 0.34 + 0.72 * lit) : vec3(0.93, 0.55, 0.16) * (0.34 + 0.72 * lit), 1.0);
 }`;
 
 export class Viewer {
@@ -25,12 +26,14 @@ export class Viewer {
       gl.compileShader(s);
       gl.attachShader(program, s);
     }
-    gl.bindAttribLocation(program, 0, 'at');
+    ['at', 'ink', 'on'].forEach((n, i) => gl.bindAttribLocation(program, i, n));
     gl.linkProgram(program);
     gl.useProgram(program);
-    this.at = Object.fromEntries(['view', 'color', 'eye', 'flat_', 'alpha', 'slit'].map((n) => [n, gl.getUniformLocation(program, n)]));
+    this.at = Object.fromEntries(['view', 'color', 'eye', 'flat_', 'alpha', 'slit', 'kind'].map((n) => [n, gl.getUniformLocation(program, n)]));
     gl.enable(gl.DEPTH_TEST);
     this.sides = { before: null, after: null };
+    this.pictures = []; // what the scan's colors are on
+    this.color = false; // show them
     this.holes = null; // every hole there was, open or closed
     this.lit = -1; // the hole that is pointed at
     this.plane = null; // where a cut would go
@@ -49,11 +52,47 @@ export class Viewer {
     new ResizeObserver(() => this.draw()).observe(canvas);
   }
 
+  /** The pictures that came with a scan, still packed. */
+  async setPictures(images) {
+    const { gl } = this;
+    if (!gl) return;
+    this.pictures.forEach((t) => gl.deleteTexture(t));
+    const mine = this.pictures = images.map(() => null);
+    const most = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE));
+    await Promise.all(images.map(async ({ bytes, type }, i) => {
+      let bitmap = await createImageBitmap(new Blob([bytes], { type }));
+      const by = most / Math.max(bitmap.width, bitmap.height);
+      if (by < 1) bitmap = await createImageBitmap(bitmap, { resizeWidth: Math.round(bitmap.width * by), resizeHeight: Math.round(bitmap.height * by), resizeQuality: 'high' });
+      if (this.pictures !== mine) return; // another scan was opened meanwhile
+      mine[i] = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, mine[i]);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      bitmap.close();
+    }));
+    this.draw();
+  }
+
+  /** The model again, with a color or a place on a picture for each point. */
+  dress(skin, buffers) {
+    const { gl } = this;
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const load = (kind, data) => { const b = gl.createBuffer(); buffers.push(b); gl.bindBuffer(kind, b); gl.bufferData(kind, data, gl.STATIC_DRAW); };
+    const each = (i, data, n, type) => { load(gl.ARRAY_BUFFER, data); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, type, type === gl.UNSIGNED_BYTE, 0, 0); };
+    each(0, skin.v, 3, gl.FLOAT);
+    each(1, skin.rgb, 3, gl.UNSIGNED_BYTE);
+    if (skin.uv) each(2, skin.uv, 2, gl.FLOAT);
+    load(gl.ELEMENT_ARRAY_BUFFER, skin.f);
+    return { vao, parts: skin.parts };
+  }
+
   /** f lists the original triangles first; from `made` on, they are new surface. */
   set(side, mesh) {
     const gl = this.gl;
     if (!gl) return;
-    if (this.sides[side]) { gl.deleteVertexArray(this.sides[side].solid.vao); gl.deleteVertexArray(this.sides[side].rims.vao); this.sides[side].buffers.forEach((b) => gl.deleteBuffer(b)); }
+    if (this.sides[side]) { gl.deleteVertexArray(this.sides[side].solid.vao); gl.deleteVertexArray(this.sides[side].rims.vao); if (this.sides[side].skin) gl.deleteVertexArray(this.sides[side].skin.vao); this.sides[side].buffers.forEach((b) => gl.deleteBuffer(b)); }
     this.sides[side] = null;
     if (mesh) {
       const buffers = [];
@@ -67,7 +106,7 @@ export class Viewer {
         if (faces) make(gl.ELEMENT_ARRAY_BUFFER, faces);
         return { vao, n: faces ? faces.length : points.length / 3 };
       };
-      this.sides[side] = { solid: load(mesh.v, mesh.f), rims: load(mesh.rims), made: mesh.made * 3, whole: mesh.whole, buffers, v: mesh.v, f: mesh.f, of: mesh.of };
+      this.sides[side] = { solid: load(mesh.v, mesh.f), rims: load(mesh.rims), skin: mesh.skin ? this.dress(mesh.skin, buffers) : null, made: mesh.made * 3, whole: mesh.whole, buffers, v: mesh.v, f: mesh.f, of: mesh.of };
       if (side === 'after') { this.mark(-1); this.setWalls(null); }
       this.low = mesh.low;
       this.size = mesh.size;
@@ -253,11 +292,11 @@ export class Viewer {
   /** A picture of one side, as a JPEG. */
   async shot(side, w, h) {
     const { canvas } = this;
-    const keep = [this.lit, this.plane, this.ruler, this.marked, this.walls, this.slit];
-    [this.lit, this.plane, this.ruler, this.marked, this.walls, this.slit] = [-1, null, [], null, null, null];
+    const keep = [this.lit, this.plane, this.ruler, this.marked, this.walls, this.slit, this.color];
+    [this.lit, this.plane, this.ruler, this.marked, this.walls, this.slit, this.color] = [-1, null, [], null, null, null, false]; // a report shows what's new in blue
     this.paint([w, h], side);
     const out = new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.92)); // takes the picture now, and packs it later
-    [this.lit, this.plane, this.ruler, this.marked, this.walls, this.slit] = keep;
+    [this.lit, this.plane, this.ruler, this.marked, this.walls, this.slit, this.color] = keep;
     this.paint();
     return { bytes: new Uint8Array(await (await out).arrayBuffer()), w, h };
   }
@@ -349,6 +388,14 @@ export class Viewer {
         paint(0.6, 0.05, 0.42, at[0], at[1]); // --thin and --nearly in style.css
         paint(0.96, 0.78, 0.25, at[1], at[2]);
         paint(0.8, 0.785, 0.765, at[2], at[3]);
+      } else if (this.color && side.skin) {
+        gl.bindVertexArray(side.skin.vao);
+        for (const { image, from: start, n } of side.skin.parts) {
+          if (image >= 0) gl.bindTexture(gl.TEXTURE_2D, this.pictures[image] || null);
+          gl.uniform1i(this.at.kind, image >= 0 ? 2 : 1);
+          gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_INT, 4 * start);
+        }
+        gl.uniform1i(this.at.kind, 0);
       } else {
         paint(0.8, 0.785, 0.765, 0, side.made);
         paint(0.196, 0.408, 0.961, side.made, side.solid.n);

@@ -133,6 +133,7 @@ table { width: 100%; border-collapse: collapse; font-size: 15px; } th, td { text
 #drop { position: fixed; inset: 0; background: #f47c32f2; color: var(--ink); display: grid; place-items: center; font-size: clamp(44px, 8vw, 96px); font-weight: 700; letter-spacing: -.03em; z-index: 2; pointer-events: none; }
 
 @media (max-width: 860px) {
+  #tools { width: calc(100% - 16px); flex-wrap: wrap; justify-content: center; gap: 5px; } #tools button { padding: 7px 8px; font-size: 14px; }
   header { height: 64px; } body:not(.fresh) header { height: 56px; padding: 0 18px; }
   .logo img { width: 186px; } nav { gap: 18px; font-size: 15px; }
   .hero { grid-template-columns: minmax(0, 1fr); padding: 22px var(--edge) 40px; } .pitch { justify-self: start; } .pitch > p { font-size: 18px; }

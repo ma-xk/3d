@@ -7,9 +7,43 @@ import { partTwins, shareCorners } from './engine/repair.js';
 import { bands, thickness } from './engine/thick.js';
 import { MeshoptSimplifier } from './vendor/meshopt_simplifier.js';
 import { writeSTL } from './engine/write.js';
+import { colorOBJ, repaint, skin } from './engine/paint.js';
+import { unzip } from './engine/zip.js';
 
 let file = null;
 let last = null; // the finished mesh
+
+/** Opens the pictures, so that colors can be read off them. */
+async function develop(paint) {
+  for (const image of paint.images) {
+    const small = await createImageBitmap(new Blob([image.bytes], { type: image.type }));
+    const by = Math.min(1, 4096 / Math.max(small.width, small.height));
+    const [w, h] = [Math.max(1, Math.round(small.width * by)), Math.max(1, Math.round(small.height * by))];
+    const canvas = new OffscreenCanvas(w, h);
+    const ink = canvas.getContext('2d', { willReadFrequently: true });
+    ink.drawImage(small, 0, 0, w, h);
+    small.close();
+    image.pixels = { w, h, data: ink.getImageData(0, 0, w, h).data };
+    if (image.type === 'image/webp') { // a 3MF can only hold PNG and JPEG
+      image.bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.95 })).arrayBuffer());
+      image.type = 'image/jpeg';
+    }
+  }
+}
+
+/** A ZIP from a scanning app: the scan in it, and what came along. */
+async function unpack(name, bytes) {
+  let files;
+  try { files = await unzip(bytes); } catch { throw new ReadError('This ZIP file is damaged or incomplete.'); }
+  const names = [...files.keys()].filter((n) => !/(^|\/)(\.|__MACOSX)/.test(n));
+  const main = ['glb', 'obj', '3mf', 'ply', 'stl'].map((end) => names.find((n) => n.toLowerCase().endsWith(`.${end}`))).find(Boolean);
+  if (!main) throw new ReadError('There is no STL, OBJ, PLY, 3MF or GLB file in this ZIP.');
+  const beside = [];
+  for (const n of names) if (/\.(mtl|png|jpe?g|webp)$/i.test(n)) beside.push([n, await files.get(n)()]);
+  return [main, await files.get(main)(), beside];
+}
+
+const buffers = (s) => (s ? [s.v.buffer, s.f.buffer, s.rgb.buffer, ...(s.uv ? [s.uv.buffer] : [])] : []);
 
 async function simplify(v, f, target) {
   await MeshoptSimplifier.ready;
@@ -66,15 +100,20 @@ onmessage = async ({ data }) => {
     if (data.bytes) {
       postMessage({ job, progress: 'Reading the file', done: 0.02 });
       last = null;
-      file = { ...(await read(data.name, data.bytes)), name: data.name.replace(/\.\w+$/, '') };
+      const [name, bytes, beside] = /\.zip$/i.test(data.name) ? await unpack(data.name, data.bytes) : [data.name, data.bytes, data.beside];
+      file = { ...(await read(name, bytes, beside)), name: data.name.replace(/\.\w+$/, '') };
+      if (file.paint) {
+        postMessage({ job, progress: 'Reading the colors', done: 0.03 });
+        try { await develop(file.paint); } catch { file.paint = null; file.notes.push('The scan’s picture couldn’t be opened, so its colors are left out.'); }
+      }
       file.size = bounds(file.v, file.f).size;
       const unit = file.unit || guess(file.size);
       const mesh = prepare(file, unit);
       const m = inspect(mesh);
       const real = prepare(file, 'mm'); // as the file has it, whatever the unit turns out to be
       file.floor = findFloor(real.v, real.f, m.rims.map((x) => x / UNITS[unit]));
-      const picture = show(mesh, m);
-      postMessage({ job, opened: { size: file.size, unit, told: Boolean(file.unit), notes: file.notes, before: light(m), ground: Boolean(file.floor?.sure), picture } }, [picture.v.buffer, picture.f.buffer]);
+      const picture = show(mesh, m, file.paint ? { skin: skin(mesh.v, mesh.f, repaint(mesh, file.paint, mesh)) } : {});
+      postMessage({ job, opened: { size: file.size, unit, told: Boolean(file.unit), notes: file.notes, before: light(m), ground: Boolean(file.floor?.sure), picture, images: file.paint && file.paint.images.map(({ bytes, type }) => ({ bytes, type })) } }, [picture.v.buffer, picture.f.buffer, ...buffers(picture.skin)]);
       return;
     }
     if (data.floor) {
@@ -99,6 +138,11 @@ onmessage = async ({ data }) => {
       postMessage({ job, walls: { f: g, from, wall, thin, least: data.thin, most: last.walls.most } }, [g.buffer, wall.buffer]);
       return;
     }
+    if (data.obj) {
+      const bytes = colorOBJ(last.v, last.f, last.rgb);
+      postMessage({ job, obj: bytes }, [bytes.buffer]);
+      return;
+    }
     if (data.stl) {
       const v = partTwins(last.v, last.f);
       const bytes = writeSTL(v, last.f);
@@ -114,12 +158,12 @@ onmessage = async ({ data }) => {
     const before = prepare(file, data.options.unit, data.options.up, data.options.scale);
     const reduced = !r.traced; // then no triangle is an original
     const order = reduced ? { whole: true } : sort(r.scan, r.traced);
-    const one = show(before, r.before);
-    const two = show(r.mesh, r.after, order);
-    last = { v: r.mesh.v, f: two.f.slice(), closed: r.after.closed };
+    const one = show(before, r.before, r.look ? { skin: skin(before.v, before.f, repaint(before, file.paint, before)) } : {});
+    const two = show(r.mesh, r.after, r.look ? { ...order, skin: skin(r.mesh.v, r.mesh.f, r.look) } : order);
+    last = { v: r.mesh.v, f: two.f.slice(), closed: r.after.closed, rgb: r.look?.rgb };
     const parts = pieces(r.mesh.v, two.f, r.traced?.v || r.mesh.v);
     two.of = parts.of;
-    postMessage({ job, cleaned: { ...r, before: light(r.before), after: light(r.after), mesh: undefined, scan: undefined, traced: undefined, pictures: [one, two], pieces: parts.pieces, painted: !reduced } }, [one.v.buffer, one.f.buffer, two.v.buffer, two.f.buffer, two.of.buffer, r.bytes.buffer]);
+    postMessage({ job, cleaned: { ...r, before: light(r.before), after: light(r.after), mesh: undefined, look: undefined, colored: Boolean(r.look), scan: undefined, traced: undefined, pictures: [one, two], pieces: parts.pieces, painted: !reduced } }, [one.v.buffer, one.f.buffer, two.v.buffer, two.f.buffer, two.of.buffer, r.bytes.buffer, ...buffers(one.skin), ...buffers(two.skin)]);
   } catch (e) {
     if (e instanceof ReadError) postMessage({ job, error: e.message });
     else postMessage({ job, error: `Something went wrong: ${e.message}`, unexpected: e.stack });

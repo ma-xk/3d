@@ -726,5 +726,244 @@
   "undrained": 0,
   "thin": 0,
   "heavy": 0
+ },
+ "color/ball bites": {
+  "unpainted": 0,
+  "scanned": 0.09672,
+  "made": 4.54221
+ },
+ "color/ball noise": {
+  "unpainted": 0,
+  "scanned": 0.09652,
+  "made": 1.49331
+ },
+ "color/ball rebuilt": {
+  "unpainted": 0,
+  "scanned": 0.1368,
+  "made": 3.20499
+ },
+ "color/ball tears": {
+  "unpainted": 0,
+  "scanned": 0.09726,
+  "made": 1.96432
+ },
+ "color/box bites": {
+  "unpainted": 0,
+  "scanned": 0.09184,
+  "made": 4.51553
+ },
+ "color/box noise": {
+  "unpainted": 0,
+  "scanned": 0.09762,
+  "made": 1.49059
+ },
+ "color/box rebuilt": {
+  "unpainted": 0,
+  "scanned": 0.12863,
+  "made": 3.31604
+ },
+ "color/box tears": {
+  "unpainted": 0,
+  "scanned": 0.09405,
+  "made": 0.46395
+ },
+ "color/brick bites": {
+  "unpainted": 0,
+  "scanned": 0.09791,
+  "made": 4.92611
+ },
+ "color/brick noise": {
+  "unpainted": 0,
+  "scanned": 0.09733,
+  "made": 1.1011
+ },
+ "color/brick rebuilt": {
+  "unpainted": 0,
+  "scanned": 0.12761,
+  "made": 3.27721
+ },
+ "color/brick tears": {
+  "unpainted": 0,
+  "scanned": 0.09771,
+  "made": 0.49651
+ },
+ "color/egg bites": {
+  "unpainted": 0,
+  "scanned": 0.09805,
+  "made": 4.25776
+ },
+ "color/egg noise": {
+  "unpainted": 0,
+  "scanned": 0.09813,
+  "made": 1.42264
+ },
+ "color/egg rebuilt": {
+  "unpainted": 0,
+  "scanned": 0.21327,
+  "made": 3.47656
+ },
+ "color/egg tears": {
+  "unpainted": 0,
+  "scanned": 0.10141,
+  "made": 1.12339
+ },
+ "color/horseshoe bites": {
+  "unpainted": 0,
+  "scanned": 0.10157,
+  "made": 6.79111
+ },
+ "color/horseshoe noise": {
+  "unpainted": 0,
+  "scanned": 0.09743,
+  "made": 0.92183
+ },
+ "color/horseshoe rebuilt": {
+  "unpainted": 0,
+  "scanned": 0.17323,
+  "made": 1.78666
+ },
+ "color/horseshoe tears": {
+  "unpainted": 0,
+  "scanned": 0.09713,
+  "made": 0.6414
+ },
+ "color/mask bites": {
+  "unpainted": 0,
+  "scanned": 0.09905,
+  "made": 4.41604
+ },
+ "color/mask noise": {
+  "unpainted": 0,
+  "scanned": 0.09659,
+  "made": 0.86202
+ },
+ "color/mask rebuilt": {
+  "unpainted": 0,
+  "scanned": 0.1327,
+  "made": 2.34065
+ },
+ "color/mask tears": {
+  "unpainted": 0,
+  "scanned": 0.09718,
+  "made": 1.56109
+ },
+ "color/pot bites": {
+  "unpainted": 0,
+  "scanned": 0.09879,
+  "made": 3.54333
+ },
+ "color/pot noise": {
+  "unpainted": 0,
+  "scanned": 0.09758,
+  "made": 1.36988
+ },
+ "color/pot rebuilt": {
+  "unpainted": 0,
+  "scanned": 0.11671,
+  "made": 4.62509
+ },
+ "color/pot tears": {
+  "unpainted": 0,
+  "scanned": 0.09751,
+  "made": 0.95087
+ },
+ "color/rat bites": {
+  "unpainted": 0,
+  "scanned": 0.09791,
+  "made": 3.27574
+ },
+ "color/rat noise": {
+  "unpainted": 0,
+  "scanned": 0.09736
+ },
+ "color/rat rebuilt": {
+  "unpainted": 0,
+  "scanned": 0.15263,
+  "made": 3.46811
+ },
+ "color/rat tears": {
+  "unpainted": 0,
+  "scanned": 0.09987,
+  "made": 1.42394
+ },
+ "color/sherd bites": {
+  "unpainted": 0,
+  "scanned": 0.09503,
+  "made": 4.99474
+ },
+ "color/sherd noise": {
+  "unpainted": 0,
+  "scanned": 0.09495,
+  "made": 1.77868
+ },
+ "color/sherd rebuilt": {
+  "unpainted": 0,
+  "scanned": 0.26101,
+  "made": 2.74544
+ },
+ "color/sherd tears": {
+  "unpainted": 0,
+  "scanned": 0.09586,
+  "made": 0.95572
+ },
+ "color/skull bites": {
+  "unpainted": 0,
+  "scanned": 0.09795,
+  "made": 2.88293
+ },
+ "color/skull noise": {
+  "unpainted": 0,
+  "scanned": 0.0973,
+  "made": 1.04248
+ },
+ "color/skull rebuilt": {
+  "unpainted": 0,
+  "scanned": 0.11444,
+  "made": 2.70295
+ },
+ "color/skull tears": {
+  "unpainted": 0,
+  "scanned": 0.09838,
+  "made": 0.55123
+ },
+ "color/steps bites": {
+  "unpainted": 0,
+  "scanned": 0.0967,
+  "made": 5.85824
+ },
+ "color/steps noise": {
+  "unpainted": 0,
+  "scanned": 0.09622,
+  "made": 1.65742
+ },
+ "color/steps rebuilt": {
+  "unpainted": 0,
+  "scanned": 0.1303,
+  "made": 4.07917
+ },
+ "color/steps tears": {
+  "unpainted": 0,
+  "scanned": 0.09616,
+  "made": 0.48402
+ },
+ "color/vase bites": {
+  "unpainted": 0,
+  "scanned": 0.09905,
+  "made": 4.1666
+ },
+ "color/vase noise": {
+  "unpainted": 0,
+  "scanned": 0.09701,
+  "made": 1.65018
+ },
+ "color/vase rebuilt": {
+  "unpainted": 0,
+  "scanned": 0.8146,
+  "made": 3.7791
+ },
+ "color/vase tears": {
+  "unpainted": 0,
+  "scanned": 0.09746,
+  "made": 0.75796
  }
 }

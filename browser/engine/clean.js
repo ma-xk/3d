@@ -6,6 +6,7 @@ import { fillHoles, rimLoops } from './fill.js';
 import * as fix from './repair.js';
 import { ReadError, UNITS, UNIT_NAMES, threeMF } from './read.js';
 import { hollow } from './hollow.js';
+import { repaint, sameColors } from './paint.js';
 import { rebuild } from './rebuild.js';
 import { smallHole } from './small.js';
 import { bridge, trimLayers } from './stitch.js';
@@ -30,6 +31,7 @@ export const DEFAULTS = {
   hollow: 0, // mm; how thick to leave the walls of a hollowed model, 0 for solid
   drains: 1, // holes to let resin or powder out
   drainWide: 4, // mm
+  color: true, // keep the scan's colors, if it has any
   bed: false, // move the lowest point to z = 0
   up: null, // which way in the scan is up: [x, y, z]
   cut: 0, // mm to slice off the bottom, once it is upright
@@ -130,6 +132,7 @@ async function repair(file, options, tell, simplify) {
   let { v, f, unit, merged } = prepare(file, o.unit, o.up, o.scale);
   const before = inspect({ v, f });
   o.holes ??= smallHole(before.size);
+  const whole = { v, f }; // every triangle of the file, in its order, which is how the colors are kept
   const floor = o.cut > 0 ? before.low[2] + o.cut : null;
   if (o.scale !== 1) step('Size', `Scaled by ${+o.scale.toPrecision(3)} to match the real length you typed.`);
   if (o.up && o.up[2] !== 1) step('Upright', 'Turned the scan so that the side you chose is at the bottom.');
@@ -430,6 +433,12 @@ async function repair(file, options, tell, simplify) {
       notes.push(why);
     }
   }
+  let look = null;
+  if (o.color && file.paint) {
+    tell('Putting the colors back', 0.72);
+    look = repaint(whole, file.paint, traced || { v, f }, !traced);
+    step('Colors', `${look.textured?.some((p) => p >= 0) ? 'Kept the scan’s picture on it.' : file.paint.uv ? 'Kept the scan’s colors, one for each point. The picture’s finest detail is lost, because the triangles are new.' : 'Kept the scan’s colors.'} New surface takes its color from around it.`);
+  }
   if (o.bed) {
     const low = bounds(v, f).lo[2];
     v = v.map((x, i) => (i % 3 === 2 ? x - low : x));
@@ -437,7 +446,7 @@ async function repair(file, options, tell, simplify) {
   }
 
   tell('Writing the 3MF', 0.75);
-  const bytes = await write(v, f, file.name);
+  const bytes = await write(v, f, file.name, look);
 
   // From here on, only the file itself counts: read it back and measure that.
   tell('Reading it back', 0.85);
@@ -452,6 +461,7 @@ async function repair(file, options, tell, simplify) {
     ['The surface is closed, with no holes', after.closed],
     ['No edge or point is tangled', !after.crowdedEdges && !after.pinchedVertices],
     ['The outside faces out', after.facing === 'outward'],
+    ...(look ? [['The colors are the ones we meant to write', sameColors(look, f, back.paint)]] : []),
     ['The new surface doesn’t cut through the model', after.crossings !== null && after.crossings - (before.crossings || 0) <= Math.max(10, after.triangles / 5000)],
   ].map(([text, ok]) => ({ text, ok }));
 
@@ -460,7 +470,7 @@ async function repair(file, options, tell, simplify) {
   const asked = after.holes.length - open.length;
   if (asked) left.push(`You left ${many(asked, 'hole')} open. The surface has no thickness there, so a slicer may close it or print it wrong.`);
   if (open.length) left.push(`${many(open.length, 'hole is', 'holes are')} still open. The widest is ${mm(open[0].span)} mm across. ${o.holes === Infinity ? 'They could not be closed.' : 'Click a hole to close it, or close them all.'}`);
-  if (!checks[5].ok && after.crossings) left.push(`The new surface cuts through the model in places (${n(after.crossings)} triangles), so it may print wrong. Cutting a little off the bottom often fixes this.`);
+  if (!checks.at(-1).ok && after.crossings) left.push(`The new surface cuts through the model in places (${n(after.crossings)} triangles), so it may print wrong. Cutting a little off the bottom often fixes this.`);
   else if (after.crossings) left.push(`${many(after.crossings, 'triangle cuts', 'triangles cut')} through others. Most slicers cope with this. Look at the slice preview before printing.`);
   if (after.crossings === null) left.push('We ran out of time looking for triangles that cut through each other.');
   if (after.slivers) left.push(`${many(after.slivers, 'triangle has', 'triangles have')} almost no area. Slicers ignore them.`);
@@ -472,7 +482,7 @@ async function repair(file, options, tell, simplify) {
 
   tell('Done', 1);
   return { stitched: Boolean(joined || layers || copied),
-    ready: checks.every((c) => c.ok), before, after, steps, checks, left, invented, bytes, scan, traced,
+    ready: checks.every((c) => c.ok), before, after, steps, checks, left, invented, bytes, scan, traced, look,
     rebuilt: skin,
     base: after.area ? base.area / after.area : 0,
     holes: holes.sort((a, b) => b.span - a.span),

@@ -35,7 +35,7 @@
       <p>Scanmender closes the holes in a 3D scan, clears away the junk and saves a clean 3MF, ready for your slicer.</p>
       <p class="go"><button class="main pick">Repair a scan</button> <button class="link sample">Try a broken one</button></p>
       <p>No installs. No accounts. Your scan stays on your device.</p>
-      <p class="small">STL, OBJ, PLY, GLB or 3MF. <span class="mouse">You can also drop a file anywhere on this page.</span></p>
+      <p class="small">STL, OBJ, PLY, GLB, 3MF, or a ZIP with one inside. <span class="mouse">You can also drop a file anywhere on this page.</span></p>
     </div>
     <figure>
       <div id="bust">
@@ -86,7 +86,7 @@
       <details><summary>What if my file has no units?</summary><p>STL, OBJ and PLY files don’t say. Scanmender makes its best guess, shows you the size in millimeters and lets you change it. If you know how long one part really is, measure that part, type its length, and the whole scan is resized to match.</p></details>
       <details><summary>Has it been tested on real scans?</summary><p>Yes, on 36 that other people made with phones, cameras and scanners. With every hole closed, 33 came out ready and three didn’t. We haven’t printed any of them yet. <a href="https://github.com/ma-xk/3d/blob/browser/browser/tests/real/RESULTS.md">See every result, failures included</a>.</p></details>
       <details><summary>Will it definitely print?</summary><p>No program can promise that. It can show you where walls are thin, but supports and whether it fits your printer are up to you and your slicer.</p></details>
-      <details><summary>Does it keep color or texture?</summary><p>No, only the shape.</p></details>
+      <details><summary>Does it keep color or texture?</summary><p>Yes, if the scan has them. The 3MF keeps the picture or the colors from your scan, and new surface takes its color from around it. Slicers differ in what they show, so there’s a color OBJ too. If your OBJ came with an MTL file and pictures, open them together, or open the ZIP they came in. An STL can’t hold color.</p></details>
     </div>
   </section>
 
@@ -106,8 +106,9 @@
       <button id="closeall" class="main" hidden>Close every hole</button>
       <div id="renew" hidden><p>The surface cuts through itself, and patching it didn’t help. We can wrap it in a new one. Very fine detail gets softer.</p><button id="rewrap" class="main">Rebuild the surface</button></div>
       <a id="download" class="main"></a>
-      <p class="also"><button id="stl" class="link">Get an STL</button> <button id="pdf" class="link">Save a report (PDF)</button></p>
+      <p class="also"><button id="stl" class="link">Get an STL</button> <button id="obj" class="link" hidden>Get a color OBJ</button> <button id="pdf" class="link">Save a report (PDF)</button></p>
       <p id="stlnote" class="small" hidden>An STL can’t say what its units are. If your slicer asks, it’s in millimeters.</p>
+      <p id="objnote" class="small" hidden>Use this if your slicer doesn’t show the 3MF’s colors. It has one color for each point, so a picture’s finest detail is lost. It’s in millimeters.</p>
     </div>
     <form id="choices" hidden>
       <fieldset>
@@ -163,6 +164,7 @@
         <summary>More options</summary>
         <label><input type="checkbox" id="specks" checked> Remove loose specks</label>
         <label><input type="checkbox" id="rebuild"> Rebuild the whole surface, for a scan that cuts through itself. Fine detail gets softer</label>
+        <label id="colorbox" hidden><input type="checkbox" id="color" checked> Keep the scan’s colors</label>
         <label><input type="checkbox" id="bed"> Stand it at zero height</label>
         <label><input type="checkbox" id="fewer"> Reduce to <input type="number" id="target" value="200000" min="100" step="1000" aria-label="Triangles to reduce to"> triangles</label>
       </details>
@@ -184,11 +186,11 @@
   </form>
   <form id="limit" hidden><label for="least">Thin means under</label> <input type="number" id="least" value="1" min="0.05" step="any" inputmode="decimal"> mm</form>
   <form id="depth" hidden><label for="deep">How far in</label> <input type="range" id="deep" min="0" max="1000" value="500"></form>
-  <p id="tools" hidden><button id="measure" class="plain" aria-pressed="false">Measure</button> <button id="walls" class="plain" aria-pressed="false">Wall thickness</button> <button id="inside" class="plain" aria-pressed="false">See inside</button></p>
+  <p id="tools" hidden><button id="measure" class="plain" aria-pressed="false">Measure</button> <button id="walls" class="plain" aria-pressed="false">Wall thickness</button> <button id="inside" class="plain" aria-pressed="false">See inside</button> <button id="tint" class="plain" aria-pressed="false" hidden>Color</button></p>
   <p id="key" hidden><span class="red">Open edges</span> <span class="blue" id="keynew">New surface</span> <span class="thin" id="keythin" hidden></span> <span class="nearly" id="keynearly" hidden></span> <span class="orange" id="keyin">Inside</span> <button id="home" class="link">Reset view</button></p>
 </section>
 </main>
-<input type="file" id="file" accept=".stl,.obj,.ply,.glb,.3mf" hidden>
+<input type="file" id="file" accept=".stl,.obj,.ply,.glb,.3mf,.zip,.mtl,.png,.jpg,.jpeg,.webp" multiple hidden>
 <section id="report" hidden>
   <div>
     <h2>What we checked</h2>

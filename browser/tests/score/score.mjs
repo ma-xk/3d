@@ -4,18 +4,18 @@
 //   node tests/score/score.mjs                 every part, compared with best.json
 //   node tests/score/score.mjs damage          just one part
 //   node tests/score/score.mjs damage --keep   and make this the one to beat
-//   node tests/score/score.mjs damage '{"only":["tears"]}'   one kind of damage, or any option of clean()
+//   node tests/score/score.mjs damage '{"only":["tears"]}'   one kind of damage, other damage ("seed":1), or any option of clean()
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { names, thin } from './shapes.mjs';
 
-const parts = { damage: names, walls: names, thicker: [...names, ...thin] };
-const load = { damage: () => import('./damage.mjs').then((m) => m.damage), walls: () => import('./walls.mjs').then((m) => m.walls), thicker: () => import('./walls.mjs').then((m) => m.thicker) };
+const parts = { color: names, damage: names, walls: names, thicker: [...names, ...thin] };
+const load = { color: () => import('./color.mjs').then((m) => m.color), damage: () => import('./damage.mjs').then((m) => m.damage), walls: () => import('./walls.mjs').then((m) => m.walls), thicker: () => import('./walls.mjs').then((m) => m.thicker) };
 const args = process.argv.slice(2);
 if (args[0] === '--one') { // one shape in a process of its own
-  const { only, ...options } = JSON.parse(args[3] || '{}');
-  console.log(JSON.stringify(await (await load[args[1]]())(args[2], options, only)));
+  const { only, seed, ...options } = JSON.parse(args[3] || '{}');
+  console.log(JSON.stringify(await (await load[args[1]]())(args[2], options, only, seed)));
   process.exit();
 }
 const wanted = args.filter((a) => parts[a]);
@@ -23,9 +23,10 @@ const options = args.find((a) => a.startsWith('{')) || '{}';
 const jobs = (wanted.length ? wanted : Object.keys(parts)).flatMap((p) => parts[p].map((n) => [p, n]));
 const rows = [];
 const run = async () => { for (let j; (j = jobs.shift());) await new Promise((done) => execFile(process.execPath, [fileURLToPath(import.meta.url), '--one', ...j, options], { maxBuffer: 1e8 }, (e, said, cried) => { try { rows.push(...JSON.parse(said)); } catch { rows.push({ part: j[0], name: j[1], broke: cried.slice(-400) || String(e) }); } done(); })); };
-await Promise.all(Array.from({ length: 6 }, run));
+await Promise.all(Array.from({ length: +process.env.AT_ONCE || 6 }, run));
 rows.sort((a, b) => (a.part + a.name).localeCompare(b.part + b.name));
 
+if (args.includes('--json')) { console.log(JSON.stringify(rows)); process.exit(); }
 const file = new URL('best.json', import.meta.url);
 const best = existsSync(file) ? JSON.parse(readFileSync(file)) : {};
 const key = (r) => `${r.part}/${r.name}`;

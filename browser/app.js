@@ -41,7 +41,7 @@ function start() {
   worker.onerror = (e) => { e.preventDefault(); worker = null; fail('This page could not start its engine. Try a current version of Chrome, Edge, Firefox or Safari.'); };
 }
 
-function open(name, bytes, now = true) {
+function open(name, bytes, now = true, beside = []) {
   start();
   if (name === VASE) document.querySelector('[name=holes][value=all]').checked = true; // show the whole job
   else if (vase) $('choices').reset();
@@ -64,7 +64,7 @@ function open(name, bytes, now = true) {
   $('down').value = '';
   $('cut').value = 0;
   $('slide').value = 0;
-  for (const id of ['floornote', 'stlnote', 'tip']) $(id).hidden = true;
+  for (const id of ['floornote', 'stlnote', 'objnote', 'tint', 'tip']) $(id).hidden = true;
   $('floor').disabled = false;
   for (const d of document.querySelectorAll('#choices details')) d.open = false;
   for (const id of ['ground', 'tools']) $(id).hidden = true;
@@ -76,7 +76,7 @@ function open(name, bytes, now = true) {
   viewer.set('before', null);
   viewer.set('after', null);
   progress('Reading the file', 0.02);
-  worker.postMessage({ job, name, bytes }, [bytes.buffer]);
+  worker.postMessage({ job, name, bytes, beside }, [bytes.buffer]);
   if (now) reveal();
 }
 
@@ -117,6 +117,7 @@ function receive(data) {
   if (data.job !== job) return;
   if (data.error) { if (data.unexpected) console.error(data.unexpected); fail(data.error); } else if (data.opened) opened(data.opened);
   else if (data.cleaned) cleaned(data.cleaned);
+  else if (data.obj) save(new Blob([data.obj], { type: 'model/obj' }), 'color', 'obj');
   else if (data.stl) save(new Blob([data.stl], { type: 'model/stl' }), 'clean', 'stl');
   else if (data.walls) painted(data.walls);
   else if (data.floor !== undefined) foundFloor(data.floor);
@@ -130,6 +131,9 @@ function opened(o) {
   $('choices').hidden = false;
   sizes();
   viewer.home();
+  $('colorbox').hidden = !o.images;
+  if (o.images) viewer.setPictures(o.images).catch(() => {});
+  tint(Boolean(o.images));
   viewer.set('before', o.picture);
   $('key').hidden = false;
   if (!vase) $('span').value = small();
@@ -157,7 +161,7 @@ function sizes(size) {
 
 // Undo keeps every set of choices. The repair always starts from the scan, so going back is exact.
 const RULES = ['unit', 'span', 'target', 'down', 'cut', 'smooth', 'thickto', 'wall', 'drains', 'drainwide'];
-const TICKS = ['specks', 'bed', 'fewer', 'round', 'thicken', 'hollow', 'rebuild'];
+const TICKS = ['specks', 'bed', 'fewer', 'round', 'thicken', 'hollow', 'rebuild', 'color'];
 function look() {
   return { rule: document.querySelector('[name=holes]:checked').value, picks, drops, floor, scale, note: $('floornote').hidden ? '' : $('floornote').textContent, ...Object.fromEntries([...RULES.map((id) => [id, $(id).value]), ...TICKS.map((id) => [id, $(id).checked])]) };
 }
@@ -250,6 +254,7 @@ function run() {
     round: $('round').checked,
     smooth: $('smooth').value,
     rebuild: $('rebuild').checked,
+    color: $('color').checked,
     thicken: $('thicken').checked ? Math.max(0.1, +$('thickto').value || 0) : 0,
     hollow: $('hollow').checked ? Math.max(0.3, +$('wall').value || 0) : 0,
     drains: +$('drains').value,
@@ -262,6 +267,7 @@ function cleaned(r) {
   busy = false;
   if (again) { again = false; run(); return; }
   result = r;
+  legend();
   $('busy').hidden = true;
   $('result').hidden = false;
   $('result').classList.remove('old');
@@ -270,17 +276,19 @@ function cleaned(r) {
   $('verdict').className = r.ready ? 'good' : 'bad';
   if (link) URL.revokeObjectURL(link);
   link = URL.createObjectURL(new Blob([r.bytes], { type: 'model/3mf' }));
-  $('stlnote').hidden = true;
+  $('stlnote').hidden = $('objnote').hidden = true;
+  $('obj').hidden = !r.colored;
+  $('tint').hidden = !r.colored;
   $('download').href = link;
   $('download').download = `${$('name').textContent.replace(/\.\w+$/, '')} (clean).3mf`;
   $('download').textContent = `${r.ready ? 'Download' : 'Download it anyway'} (${(r.bytes.length / 1e6).toFixed(1)} MB)`;
   const left = [...r.left];
-  if (r.invented >= 0.02) left.unshift(`We made up ${(100 * r.invented).toFixed(0)}% of the surface to close the holes. ${r.painted ? 'It’s the blue part.' : ''}`.trim());
+  if (r.invented >= 0.02) left.unshift(`We made up ${(100 * r.invented).toFixed(0)}% of the surface to close the holes. ${r.painted ? (r.colored ? 'Turn Color off to see it in blue.' : 'It’s the blue part.') : ''}`.trim());
   fill($('left'), left.map((t) => item('li', t)));
   $('closeall').hidden = !r.after.holes.length || document.querySelector('[name=holes]:checked').value === 'all';
   const ground = scan.ground && !floor && !(+$('cut').value > 0);
   $('ground').hidden = !ground;
-  const wrap = r.after.closed && !r.checks[5].ok && !$('rebuild').checked; // closed, but it cuts through itself
+  const wrap = r.after.closed && !r.checks.at(-1).ok && !$('rebuild').checked; // closed, but it cuts through itself
   $('renew').hidden = !wrap;
   $('closeall').className = ground ? 'plain' : 'main'; // whatever helps most stands out, and the download steps back
   $('download').className = $('closeall').hidden && !ground && !wrap ? 'main' : 'plain';
@@ -422,11 +430,20 @@ function paint(on) {
   $('walls').textContent = on ? 'Done' : 'Wall thickness';
   $('limit').hidden = !on;
   $('tip').hidden = true;
-  $('keynew').hidden = on;
+  legend();
   $('keythin').hidden = $('keynearly').hidden = !on;
   stretch();
   place();
 }
+
+/** Shows the scan's own colors, or gray with the new surface in blue. */
+function tint(on) {
+  viewer.color = on;
+  $('tint').setAttribute('aria-pressed', on);
+  legend();
+  viewer.draw();
+}
+const legend = () => { $('keynew').hidden = thin || (viewer.color && (!result || result.colored)); };
 
 /** Cuts the picture open, facing whoever is looking, to show what's inside. */
 function slit(on) {
@@ -565,9 +582,17 @@ function place() {
   viewer.draw();
 }
 
-const take = async (file) => { if (file) open(file.name, new Uint8Array(await file.arrayBuffer())); };
+/** One scan, or an OBJ with the pictures that belong to it. */
+const take = async (list) => {
+  const files = [...list];
+  const main = files.find((f) => /\.(stl|obj|ply|glb|3mf|zip)$/i.test(f.name)) || files[0];
+  if (!main) return;
+  const load = async (f) => new Uint8Array(await f.arrayBuffer());
+  const beside = files.filter((f) => f !== main && /\.(mtl|png|jpe?g|webp)$/i.test(f.name));
+  open(main.name, await load(main), true, await Promise.all(beside.map(async (f) => [f.name, await load(f)])));
+};
 for (const b of [...document.querySelectorAll('.pick'), $('another')]) b.onclick = () => { $('file').value = ''; $('file').click(); };
-$('file').onchange = () => take($('file').files[0]);
+$('file').onchange = () => take($('file').files);
 for (const b of document.querySelectorAll('.sample')) b.onclick = () => (example || (vase && scan) ? reveal() : open(VASE, sample()));
 $('split').oninput = place;
 $('home').onclick = () => viewer.home();
@@ -590,6 +615,7 @@ $('real').onsubmit = (e) => {
 $('mainonly').onclick = () => drop(result.pieces.map((_, i) => i).slice(1));
 $('measure').onclick = () => tape(!viewer.measuring);
 $('walls').onclick = () => paint(!thin);
+$('tint').onclick = () => tint(!viewer.color);
 $('inside').onclick = () => slit(!open_);
 $('deep').oninput = () => { viewer.slit.deep = +$('deep').value / 1000; viewer.draw(); };
 for (const id of ['limit', 'depth']) $(id).onsubmit = (e) => e.preventDefault();
@@ -619,6 +645,7 @@ $('undo').onclick = () => go(past, future);
 $('redo').onclick = () => go(future, past);
 $('more').onclick = () => { every = !every; list(); };
 $('stl').onclick = () => { $('stlnote').hidden = false; worker.postMessage({ job, stl: true }); };
+$('obj').onclick = () => { $('objnote').hidden = false; worker.postMessage({ job, obj: true }); };
 $('pdf').onclick = pdf;
 viewer.ontap = (i, x, y) => {
   $('tip').hidden = true;
@@ -667,7 +694,7 @@ let over = 0;
 addEventListener('dragenter', (e) => { e.preventDefault(); over++; $('drop').hidden = false; });
 addEventListener('dragleave', () => { if (!--over) $('drop').hidden = true; });
 addEventListener('dragover', (e) => e.preventDefault());
-addEventListener('drop', (e) => { e.preventDefault(); over = 0; $('drop').hidden = true; take(e.dataTransfer.files[0]); });
+addEventListener('drop', (e) => { e.preventDefault(); over = 0; $('drop').hidden = true; take(e.dataTransfer.files); });
 
 // The home page: the head you can drag across, and the vase, mended once it's nearly in view.
 $('compare').oninput = () => $('bust').style.setProperty('--cut', `${$('compare').value}%`);

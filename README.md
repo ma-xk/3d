@@ -27,7 +27,9 @@ doesn't line up is trimmed to the holes in the first, and a wide hole is copied 
 A surface that still cuts through itself can be wrapped in a new one. Smoothing (off unless asked for) evens out bumps and keeps sharp
 edges, and the wall thickness view shows what is thinner than a limit you set. It can make thin walls thicker, and hollow
 a closed model out to an even wall with drain holes; See inside cuts the picture open to check. It reads GLB as well,
-and it has no slice test. Reducing triangles uses [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), in
+or a ZIP with a scan in it, and it has no slice test. A scan's own colors, whether a picture or a color for each point, are
+kept in the 3MF (as the 3MF materials extension has it) or in an OBJ with a color for each point, and new surface takes
+its color from around it. Reducing triangles uses [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT), in
 `browser/vendor/`.
 
 ### Tested on real scans
@@ -44,11 +46,11 @@ python tests/real/judge.py results.json out         # outside libraries check th
 node tests/real/punch.mjs                           # cuts holes where the surface is known, and measures the patches
 ```
 
-`browser/tests/score/` grades the engine instead of passing or failing it: it damages, hollows and thickens shapes whose
+`browser/tests/score/` grades the engine instead of passing or failing it: it damages, colors, hollows and thickens shapes whose
 right answer is known, and measures how far off each result is. Lower is better, and `best.json` holds the numbers to beat.
 
 ```bash
-node tests/score/score.mjs                          # every part; add damage, walls or thicker for just one
+node tests/score/score.mjs                          # every part; add color, damage, walls or thicker for just one
 node tests/score/score.mjs walls --keep             # makes this run the one to beat
 ```
 
