@@ -388,7 +388,114 @@ function inspect(all, moves, b, m, others, h, long, rounds = 14, count = 500) {
   for (const x of touch(all, moves, b, m, others, 1.5 * h, pts)) near.set(x.c, Math.min(near.get(x.c) ?? Infinity, x.d));
   let fine = 0;
   for (const d of near.values()) fine += Math.exp(-0.5 * (d / s) ** 2);
-  return { R: m.R, t: m.t, fine: fine / pts.length };
+  return { R: m.R, t: m.t, fine: fine / pts.length, gaps: [...near.values()].sort((x, y) => x - y), of: pts.length };
+}
+
+/** The easiest ways for scan b to slide along the others without lifting off them: a
+ * piece of a pot goes around its axis, and up it too if it's straight. `loose` is
+ * how much it would lift, 0 being not at all, and `by(a)` slides it about a mm. */
+function slides(pairs, long) {
+  const mid = middle(pairs.flatMap((x) => x.p));
+  const J = pairs.map(({ p, n }) => [...cross(p.map((x, k) => (x - mid[k]) / long), n), ...n]);
+  const hold = Array.from({ length: 6 }, () => new Float64Array(6));
+  for (const j of J) for (let r = 0; r < 6; r++) for (let c = 0; c < 6; c++) hold[r][c] += (j[r] * j[c]) / J.length;
+  const out = [];
+  for (let n = 0; n < 2; n++) {
+    let x = [0.6, 0.5, 0.4, 0.3, 0.25, 0.2];
+    let loose = 0;
+    for (let round = 0; round < 60; round++) { // whichever way is held the least comes out on top
+      const M = hold.map((row, i) => Float64Array.from([...row, x[i]]));
+      for (let i = 0; i < 6; i++) M[i][i] += 1e-9;
+      const y = solve(M);
+      if (!y) return out;
+      const l = Math.hypot(...y);
+      x = y.map((a) => a / l);
+      loose = 1 / l;
+    }
+    for (let r = 0; r < 6; r++) for (let c = 0; c < 6; c++) hold[r][c] += x[r] * x[c]; // so the next one is another way
+    const turn = x.slice(0, 3).map((a) => a / long);
+    const shift = x.slice(3);
+    const w = Math.hypot(...turn);
+    const each = Math.sqrt(pairs.reduce((s, { p }) => s + cross(turn, p.map((a, k) => a - mid[k])).reduce((q, a, k) => q + (a + shift[k]) ** 2, 0), 0) / pairs.length);
+    if (w * long < 1e-3) { out.push({ loose, by: (a) => ({ R: STAY.R, t: shift.map((q) => (q * a) / each) }) }); continue; }
+    const axis = turn.map((a) => a / w);
+    const hub = cross(turn, shift).map((a, k) => mid[k] + a / (w * w)); // it turns around a line through here
+    const along = dot(turn, shift) / (w * w);
+    out.push({ loose, by: (a) => { const angle = (a / each) * w; const R = around(axis, angle); const s = spin(R, hub); return { R, t: hub.map((q, k) => q - s[k] + axis[k] * along * angle) }; } });
+  }
+  return out;
+}
+
+/** If some other place along a slide does this well, there's no telling which is
+ * right. The right one leaves the rest at 0.3 or less, a wrong one hardly ever. */
+const RIVAL = 0.35;
+/** Under this, a scan can slide along the others while still seeming to fit. */
+const LOOSE = 0.004;
+const middling = ({ gaps }) => gaps[gaps.length >> 1] ?? Infinity;
+/** The ones that lie on enough of the others. Hanging on by a corner is no fit. */
+const full = (some) => { const most = Math.max(...some.map((x) => x.gaps.length / x.of)); return some.filter((x) => x.gaps.length / x.of > 0.4 * most); };
+/** If scan b could slide from where it fits best, tries places all along the way,
+ * and from the next best `ways` too. Only the finest detail tells them apart, so
+ * they are graded by how tightly the surfaces lie on each other. Returns the best
+ * place, or with `stay` the one it had. If it could slide, `rival` says how nearly some other place does as well,
+ * 1 being just as well. */
+function slip(all, moves, b, ways, others, h, long, stay = false) {
+  const lay = (m, by, rounds = 12, count = 200) => inspect(all, moves, b, by ? follow(by, m) : m, others, h, long, rounds, count);
+  const hold = (m) => { const held = touch(all, moves, b, m, others, 1.5 * h, all[b].pts.slice(0, 700)); return held.length > 60 ? { held, two: slides(held, long) } : null; };
+  const tight = (some, n) => { // the best few that are really different
+    const out = [];
+    for (const x of full(some).sort((x, y) => middling(x) - middling(y))) { if (out.length === n) break; if (out.every((o) => gap(all[b], o, x) > 0.02 * long)) out.push(x); }
+    return out;
+  };
+  const start = hold(ways[0]);
+  if (!(start?.two[0]?.loose < LOOSE)) return ways[0];
+  if (stay) return { ...ways[0], loose: start.two[0].loose, rival: 1 };
+  const every = Math.max(1.2 * h, 0.02 * long);
+  const list = [];
+  for (const m of ways.slice(0, 2)) {
+    const { held } = hold(m) || {};
+    if (!held) continue;
+    list.push(m);
+    // A piece of a pot looks much the same turned half round.
+    const n = held.reduce((q, x) => q.map((y, k) => y + x.n[k] / held.length), [0, 0, 0]);
+    const l = Math.hypot(...n);
+    if (l < 0.5) continue;
+    const mid = middle(held.flatMap((x) => x.p));
+    const R = around(n.map((x) => x / l), Math.PI);
+    const s = spin(R, mid);
+    list.push(lay(m, { R, t: mid.map((x, k) => x - s[k]) }));
+  }
+  // All over the surface first, with places near enough together that one of them is
+  // close to the right one.
+  const steps = (far) => { const out = [0]; for (let a = 0.1; a < far; a += 0.1) out.push(a * long, -a * long); return out; };
+  for (const m of [...list]) {
+    const [one, two] = hold(m)?.two || [];
+    if (!(one?.loose < LOOSE)) continue;
+    for (const a of steps(0.55)) for (const c of steps(two?.loose < 2 * LOOSE ? 0.35 : 0)) if (a || c) list.push(lay(m, follow(one.by(a), c ? two.by(c) : STAY)));
+  }
+  // From there it goes a little further one way and the other, for as long as that helps.
+  let best = Infinity;
+  const been = new Set();
+  for (let round = 0; round < 8; round++) {
+    const from = tight(list, round ? 5 : 10);
+    if (round > 1 && middling(from[0]) > 0.85 * best) break;
+    best = middling(from[0]);
+    for (const m of from) {
+      if (been.has(m)) continue;
+      been.add(m);
+      for (const way of hold(m)?.two || []) if (way.loose < 2 * LOOSE) for (const a of round ? [0.4, 1, 2, 4] : [1, 2.5]) list.push(lay(m, way.by(a * every)), lay(m, way.by(-a * every)));
+    }
+  }
+  const good = [ways[0], ...tight(list, 6)].map((x) => lay(x, null, 40, 1000));
+  const s = Math.max(2 * Math.min(...full(good).map(middling)), 0.004 * h);
+  const snug = (x) => x.gaps.reduce((q, d) => q + Math.exp(-0.5 * (d / s) ** 2), 0) / x.of;
+  for (const x of good) x.snug = snug(x);
+  const first = good[0];
+  const [one, ...rest] = good.sort((x, y) => y.snug - x.snug);
+  const far = rest.find((x) => gap(all[b], one, x) > 0.03 * long);
+  // Wandering off is only worth it for a place that's clearly better.
+  if (first.snug > 0.6 * one.snug && gap(all[b], one, first) > 0.03 * long) return { ...ways[0], loose: start.two[0].loose, rival: 1 };
+  return { ...one, score: fit(gather(all, moves, others, h), all[b], one, h).score, loose: start.two[0].loose, rival: far ? far.snug / (one.snug || 1) : 0 };
 }
 
 /** Fits every scan closely to all the others at once. */
@@ -428,26 +535,34 @@ const CLOSELY = 0.32;
 
 /** Places every scan, one at a time: whichever fits best on everything that has been
  * placed so far, which says more than any one pair does. */
-function arrange({ all, near, links, h, long }, n, start, first, known = null) {
+function arrange({ all, near, links, h, long }, n, start, first, known = null, stay = false) {
   const moves = known ? known.slice() : Array(n).fill(null);
   const sure = Array(n).fill(false);
   if (start) first = start.l.i;
   if (!known) moves[first] = STAY;
   sure[first] = true;
   const notes = [];
-  const put = (b, good, placed) => { // says whether it fits
+  let adrift = false; // whether something in place could be elsewhere, so that what's put on it could be too
+  const weigh = (b, good, placed) => { // where it goes, or null if it doesn't fit
     const ways = good.filter((m) => m.score > 0.5 * good[0].score).map((m) => ({ ...inspect(near, moves, b, m, placed, h, long), score: m.score })).sort((x, y) => y.fine * y.score - x.fine * x.score);
-    const [one, two] = ways;
+    const [, two] = ways;
+    const one = slip(near, moves, b, ways, placed, h, long, stay);
     const lead = two ? (two.fine * two.score) / (one.fine * one.score || 1) : 0;
-    if (one.fine * one.score < (lead > 0.9 ? 2 : 1) * ENOUGH) return false; // twice that if it could as well go elsewhere
+    if (one.fine * one.score < (lead > 0.9 ? 2 : 1) * ENOUGH) return null; // twice that if it could as well go elsewhere
+    return { ...one, b, lead, slips: one.rival >= RIVAL };
+  };
+  const put = (one) => {
+    if (!one) return false;
+    const { b, lead } = one;
     moves[b] = { R: one.R, t: one.t };
-    sure[b] = one.score > 0.15 && one.fine > CLOSELY && lead < 0.45;
-    notes.push({ scan: b, score: one.score, fine: one.fine, lead });
+    sure[b] = one.score > 0.15 && one.fine > CLOSELY && (one.rival === undefined ? lead < 0.45 : !one.slips && !adrift);
+    if (one.slips) adrift = true;
+    notes.push({ scan: b, score: one.score, fine: one.fine, lead, rival: one.rival });
     return true;
   };
   if (start) {
-    if (!put(start.l.j, [start.m], [first])) return { moves, sure, first, notes, total: 0 };
-    sure[start.l.j] = start.lead > 0.25 && notes[0].fine > CLOSELY;
+    if (!put(weigh(start.l.j, [start.m], [first]))) return { moves, sure, first, notes, laid: [] };
+    sure[start.l.j] = start.lead > 0.25 && notes[0].fine > CLOSELY && (notes[0].rival ?? 0) < RIVAL;
   }
   for (;;) {
     const placed = moves.flatMap((m, i) => (m ? [i] : []));
@@ -460,18 +575,36 @@ function arrange({ all, near, links, h, long }, n, start, first, known = null) {
       const good = tryOut(whole, all[b], list, h, long, 6);
       if (good.length && good[0].score > 0.08) next.push({ b, good, lead: good[0].score - 0.5 * (good[1]?.score ?? 0) });
     }
-    if (!next.sort((x, y) => y.lead - x.lead).some(({ b, good }) => put(b, good, placed))) break;
+    // Whatever locks in place goes first, and what could slide waits until there's more
+    // to hold it. Finding that out is slow, so it only looks at the two best.
+    let one = null;
+    let slow = 0;
+    for (const { b, good } of next.sort((x, y) => y.lead - x.lead)) {
+      if (one && slow > 1) break;
+      slow++;
+      const o = weigh(b, good, placed);
+      if (o && (!one || !o.slips)) one = o;
+      if (one && !one.slips) break;
+    }
+    if (!put(one)) break;
   }
-  // How well each one agrees with all the others, now that everything is there.
-  let total = 0;
+  // How each one lies on all the others, now that everything is there.
+  const laid = [];
   const placed = moves.flatMap((m, i) => (m ? [i] : []));
   for (const b of placed) {
     const rest = placed.filter((i) => i !== b);
     if (!rest.length) break;
-    const f = fit(gather(all, moves, rest, h), all[b], moves[b], h);
-    total += (f.on - 2 * f.off) * (0.2 + inspect(near, moves, b, moves[b], rest, h, long, 2).fine);
+    laid.push({ ...fit(gather(all, moves, rest, h), all[b], moves[b], h), ...inspect(near, moves, b, moves[b], rest, h, long, 2) });
   }
-  return { moves, sure, first, notes, total };
+  return { moves, sure, first, notes, laid };
+}
+
+/** The arrangement in which everything agrees best. If some of it can slide, only
+ * the tightest one is right, so that decides how close counts as close. */
+function winner(tries, h) {
+  const s = tries.some((x) => x.notes.some((n) => n.rival !== undefined)) ? Math.min(0.08 * h, Math.max(0.004 * h, 2 * Math.min(...tries.map((x) => middling({ gaps: x.laid.flatMap((l) => l.gaps).sort((p, q) => p - q) }))))) : 0.08 * h;
+  const total = (x) => x.laid.reduce((t, l) => t + (l.on - 2 * l.off) * (0.2 + l.gaps.reduce((q, d) => q + Math.exp(-0.5 * (d / s) ** 2), 0) / l.of), 0);
+  return tries.reduce((x, y) => (total(y) > total(x) ? y : x));
 }
 
 /** Where each scan goes so that they fit together. One of them
@@ -499,14 +632,21 @@ export function align(scans, tell = () => {}, known = null) {
   // and the arrangement in which everything agrees best wins.
   const starts = links.flatMap((l) => l.ways.slice(0, 2).filter((m) => m.score > 0.08).map((m, k) => ({ l, m, lead: m.score - (k ? 0.5 * l.good : 0.5 * l.next) }))).sort((a, b) => b.lead - a.lead);
   let best = null;
+  const tries = [];
   const turns = n === 2 ? 1 : 5;
+  const slid = new Set(); // pairs that can slide, which end up in the same place however they begin
   if (known) best = arrange(some, n, null, known.findIndex(Boolean), known);
   else for (let k = 0; k < Math.min(turns, starts.length); k++) {
     tell(0.7 + (0.2 * k) / turns);
+    if (slid.size > 1 || slid.has(starts[k].l)) continue;
     const one = arrange(some, n, n === 2 ? null : starts[k], starts[0]?.l.i ?? 0);
-    if (!best || one.total > best.total) best = one;
+    if (one.notes[0]?.rival !== undefined) slid.add(starts[k].l);
+    tries.push(one);
     if (one.sure.every(Boolean)) break; // it can't get better than this
   }
+  // Sliding can lead astray too, so staying where the shapes match best gets a say.
+  if (n > 2 && slid.size) for (const s of starts.slice(0, turns)) tries.push(arrange(some, n, s, 0, null, true));
+  if (tries.length) best = winner(tries, h);
   const { moves, sure, first, notes } = best || { moves: scans.map((_, i) => (i ? null : STAY)), sure: scans.map((_, i) => !i), first: 0, notes: [] };
   tighten(near, moves, known ? new Set(known.flatMap((m, i) => (m ? [i] : []))) : new Set([first]), h, long, (x) => tell(0.9 + 0.1 * x));
   // How much they still disagree where they lie over each other.

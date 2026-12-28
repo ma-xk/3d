@@ -970,10 +970,10 @@
   "wrong": 0,
   "lied": 0,
   "unsure": 3,
-  "off": 0.43289,
+  "off": 0.67432,
   "unready": 0,
-  "model": 0.85982,
-  "volume": 2.03418
+  "model": 3.47241,
+  "volume": 11.2188
  },
  "together/brick flipped": {
   "wrong": 0,
@@ -987,40 +987,40 @@
  "together/brick views": {
   "wrong": 0,
   "lied": 0,
-  "unsure": 4,
-  "off": 0.2715,
+  "unsure": 6,
+  "off": 0.28266,
   "unready": 0,
-  "model": 3.47553,
-  "volume": 20.535
+  "model": 0.8091,
+  "volume": 2.2228
  },
  "together/egg few": {
   "wrong": 1,
-  "lied": 1,
-  "unsure": 2,
-  "off": 0.27985,
-  "unready": 1
+  "lied": 0,
+  "unsure": 3,
+  "off": 0.26229,
+  "unready": 0
  },
  "together/egg flipped": {
   "wrong": 0,
   "lied": 0,
   "unsure": 1,
-  "off": 0.05553,
+  "off": 0.05546,
   "unready": 0,
-  "model": 1.10746,
-  "volume": 9.79299
+  "model": 1.15418,
+  "volume": 11.71722
  },
  "together/egg views": {
   "wrong": 1,
   "lied": 0,
-  "unsure": 5,
-  "off": 0.36552,
+  "unsure": 6,
+  "off": 0.35687,
   "unready": 1
  },
  "together/horseshoe few": {
   "wrong": 2,
   "lied": 0,
   "unsure": 3,
-  "off": 0.06154,
+  "off": 0.06077,
   "unready": 1
  },
  "together/horseshoe flipped": {
@@ -1034,8 +1034,8 @@
  },
  "together/horseshoe views": {
   "wrong": 2,
-  "lied": 1,
-  "unsure": 2,
+  "lied": 0,
+  "unsure": 4,
   "off": 0.07817,
   "unready": 0
  },
@@ -1043,7 +1043,7 @@
   "wrong": 1,
   "lied": 0,
   "unsure": 3,
-  "off": 0.06073,
+  "off": 0.06193,
   "unready": 0
  },
  "together/mask flipped": {
@@ -1052,13 +1052,13 @@
   "unsure": 0,
   "off": 0.05468,
   "unready": 0,
-  "model": 0.05931,
-  "volume": 0.36613
+  "model": 0.05932,
+  "volume": 0.36651
  },
  "together/mask views": {
   "wrong": 0,
   "lied": 0,
-  "unsure": 5,
+  "unsure": 6,
   "off": 0.10935,
   "unready": 0,
   "model": 0.1723,
@@ -1066,8 +1066,8 @@
  },
  "together/pot few": {
   "wrong": 3,
-  "lied": 1,
-  "unsure": 2,
+  "lied": 0,
+  "unsure": 3,
   "off": 0.02605,
   "unready": 1
  },
@@ -1075,23 +1075,23 @@
   "wrong": 0,
   "lied": 0,
   "unsure": 1,
-  "off": 0.0532,
+  "off": 0.05334,
   "unready": 0,
-  "model": 0.04272,
-  "volume": 0.10788
+  "model": 0.04291,
+  "volume": 0.10928
  },
  "together/pot views": {
-  "wrong": 4,
+  "wrong": 5,
   "lied": 0,
-  "unsure": 5,
-  "off": 0.65201,
+  "unsure": 6,
+  "off": 0.47585,
   "unready": 1
  },
  "together/rat few": {
-  "wrong": 3,
-  "lied": 1,
+  "wrong": 2,
+  "lied": 0,
   "unsure": 2,
-  "off": 0.04212,
+  "off": 0.04526,
   "unready": 1
  },
  "together/rat flipped": {
@@ -1106,11 +1106,11 @@
  "together/rat views": {
   "wrong": 0,
   "lied": 0,
-  "unsure": 0,
-  "off": 0.04581,
+  "unsure": 1,
+  "off": 0.04452,
   "unready": 0,
-  "model": 0.1805,
-  "volume": 0.046
+  "model": 0.18131,
+  "volume": 0.03216
  },
  "together/sherd few": {
   "wrong": 3,
@@ -1125,13 +1125,13 @@
   "unsure": 0,
   "off": 0.06104,
   "unready": 0,
-  "model": 0.07178,
-  "volume": 0.55783
+  "model": 0.07177,
+  "volume": 0.55768
  },
  "together/sherd views": {
   "wrong": 2,
   "lied": 0,
-  "unsure": 3,
+  "unsure": 6,
   "off": 0.06678,
   "unready": 0
  },
@@ -1139,8 +1139,8 @@
   "wrong": 1,
   "lied": 0,
   "unsure": 3,
-  "off": 0.06155,
-  "unready": 1
+  "off": 0.04877,
+  "unready": 0
  },
  "together/skull flipped": {
   "wrong": 0,
@@ -1155,17 +1155,17 @@
   "wrong": 0,
   "lied": 0,
   "unsure": 2,
-  "off": 0.05345,
+  "off": 0.05607,
   "unready": 0,
-  "model": 0.07197,
-  "volume": 0.36087
+  "model": 0.07414,
+  "volume": 0.53514
  },
  "together/steps few": {
   "wrong": 1,
   "lied": 0,
-  "unsure": 2,
-  "off": 0.17447,
-  "unready": 0
+  "unsure": 3,
+  "off": 0.16705,
+  "unready": 1
  },
  "together/steps flipped": {
   "wrong": 1,
@@ -1175,10 +1175,10 @@
   "unready": 1
  },
  "together/steps views": {
-  "wrong": 1,
+  "wrong": 2,
   "lied": 0,
-  "unsure": 5,
-  "off": 0.37475,
+  "unsure": 6,
+  "off": 0.0943,
   "unready": 0
  },
  "together/vase few": {
@@ -1187,8 +1187,8 @@
   "unsure": 2,
   "off": 0.02923,
   "unready": 1,
-  "model": 7.10211,
-  "volume": 48.11229
+  "model": 7.12298,
+  "volume": 48.11302
  },
  "together/vase flipped": {
   "wrong": 0,
@@ -1204,9 +1204,9 @@
   "lied": 0,
   "unsure": 5,
   "off": 0.02888,
-  "unready": 0,
-  "model": 0.74182,
-  "volume": 1.53977
+  "unready": 1,
+  "model": 5.43372,
+  "volume": 26.81972
  },
  "byhand/brick few": {
   "clicks": 1.84525,

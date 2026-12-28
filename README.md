@@ -31,7 +31,9 @@ or a ZIP with a scan in it, and it has no slice test. A scan's own colors, wheth
 kept in the 3MF (as the 3MF materials extension has it) or in an OBJ with a color for each point, and new surface takes
 its color from around it. Compare paints the model by how far it is from the scan, and Select picks a part with a brush or
 a lasso to smooth or delete. Several scans of the same object, opened together, are fitted to each other whichever way each
-one lay, and blended into one; it leaves out a scan that doesn't fit and says when more than one position would do.
+one lay, and blended into one; it leaves out a scan that doesn't fit and says when more than one position would do. Smooth
+curved things, like pieces of a pot, can slide along each other and still seem to fit, so there it searches along the slide
+for the place where the finest marks agree, and says it isn't sure if no place stands out.
 A scan that doesn't fit, or went in the wrong place, can be lined up by hand: click three or more matching spots on it and
 on the others, and the surfaces do the fine fitting. Sealed spaces inside a model, which would trap resin or powder, are
 pointed out and can be filled in or given drain holes. Say whether the printer uses filament, resin or powder and the wall

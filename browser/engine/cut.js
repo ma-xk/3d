@@ -266,7 +266,9 @@ function hull(pts) {
  * side of it, reaching out past the object. Gives the way up and where to cut.
  * Rough ground is easy to mistake for the flat back of a thing, so that only
  * counts if the scan stops there: `rims` holds its open edges, as pairs of
- * points. `sure` says whether it does. */
+ * points. The flattest part of something curved, like a piece of a pot, looks like
+ * a table with the rest rising from it, but it rises gently and from the edge, and
+ * that doesn't count either. `sure` says whether it's really a floor. */
 export function findFloor(v, f, rims = []) {
   for (const rough of [0.006, 0.012, 0.02]) {
     const found = seek(v, f, rough);
@@ -277,7 +279,7 @@ export function findFloor(v, f, rims = []) {
       all += l;
       if (dot(found.up, [rims[i], rims[i + 1], rims[i + 2]]) < found.height + found.near) on += l;
     }
-    found.sure = on > 0.6 * all && on > found.around / 2;
+    found.sure = !found.curved && on > 0.6 * all && on > found.around / 2;
     if (rough === 0.006 || found.sure) return found;
   }
   return null;
@@ -301,7 +303,10 @@ function seek(v, f, tolerance) {
     let [p, q] = [random(), random()];
     if (p + q > 1) [p, q] = [1 - p, 1 - q];
     const [a, b, c] = [0, 1, 2].map((k) => 3 * f[3 * lo + k]);
-    pts.push([0, 1, 2].map((k) => v[a + k] + p * (v[b + k] - v[a + k]) + q * (v[c + k] - v[a + k])));
+    const way = face(lo);
+    const pt = [0, 1, 2].map((k) => v[a + k] + p * (v[b + k] - v[a + k]) + q * (v[c + k] - v[a + k]));
+    pt.way = way.map((x) => x / len(way));
+    pts.push(pt);
   }
   const lo = [0, 1, 2].map((k) => pts.reduce((m, p) => Math.min(m, p[k]), Infinity));
   const hi = [0, 1, 2].map((k) => pts.reduce((m, p) => Math.max(m, p[k]), -Infinity));
@@ -352,5 +357,36 @@ function seek(v, f, tolerance) {
   const rough = Math.sqrt(on.reduce((s, p) => s + (dot(N, p) - d) ** 2, 0) / on.length);
   const edge = hull(on.map(at));
   const around = edge.reduce((s, a, i) => { const b = edge[(i + 1) % edge.length]; return s + Math.hypot(a[0] - b[0], a[1] - b[1]); }, 0);
-  return { up: N, height: d + Math.max(near, 3 * rough), near, around };
+  const height = d + Math.max(near, 3 * rough);
+  // Things stand steeply on a table, or at least well inside its edge. A curve leaves
+  // its own flattest part at a slant, all round the edge, and that part is bowed as well.
+  const foot = pts.filter((p) => { const x = dot(N, p) - height; return x > 0 && x < 2 * near; });
+  const slant = foot.reduce((s, p) => s + Math.acos(Math.min(1, Math.abs(dot(N, p.way)))), 0) / foot.length;
+  const inside = (q) => edge.every((a, i) => { const b = edge[(i + 1) % edge.length]; return (b[0] - a[0]) * (q[1] - a[1]) >= (b[1] - a[1]) * (q[0] - a[0]); });
+  const within = foot.filter((p) => inside(at(p))).length / foot.length;
+  const curved = foot.length > 20 && within < 0.6 && (slant < 0.62 || (slant < 0.87 && bow(on.map((p) => [...at(p), dot(N, p) - d])) > 0.7));
+  return { up: N, height, near, around, curved };
+}
+
+/** How much of what's left between some points and a flat plane goes away if the
+ * plane may bend: 0 for a rough table, near 1 for part of a curve. Points are
+ * [x, y, height]. */
+function bow(pts) {
+  const mid = [0, 1].map((k) => pts.reduce((s, p) => s + p[k], 0) / pts.length);
+  const wide = Math.sqrt(pts.reduce((s, p) => s + (p[0] - mid[0]) ** 2 + (p[1] - mid[1]) ** 2, 0) / pts.length);
+  const left = (n) => {
+    const terms = (p) => { const [x, y] = [(p[0] - mid[0]) / wide, (p[1] - mid[1]) / wide]; return [1, x, y, x * x, x * y, y * y].slice(0, n); };
+    const M = Array.from({ length: n }, () => new Float64Array(n + 1));
+    for (const p of pts) { const b = terms(p); for (let i = 0; i < n; i++) { for (let j = 0; j < n; j++) M[i][j] += b[i] * b[j]; M[i][n] += b[i] * p[2]; } }
+    for (let i = 0; i < n; i++) {
+      let top = i;
+      for (let r = i + 1; r < n; r++) if (Math.abs(M[r][i]) > Math.abs(M[top][i])) top = r;
+      [M[i], M[top]] = [M[top], M[i]];
+      if (Math.abs(M[i][i]) < 1e-12) return Infinity;
+      for (let r = 0; r < n; r++) if (r !== i) { const s = M[r][i] / M[i][i]; for (let k = i; k <= n; k++) M[r][k] -= s * M[i][k]; }
+    }
+    return pts.reduce((s, p) => s + (p[2] - terms(p).reduce((q, b, i) => q + (b * M[i][n]) / M[i][i], 0)) ** 2, 0);
+  };
+  const flat = left(3);
+  return flat ? 1 - left(6) / flat : 0;
 }
