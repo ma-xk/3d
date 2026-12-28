@@ -15,7 +15,7 @@ const knobs = [
   ['stitch', 'const most = @ * long; // the widest gap', 0.06, [0.04, 0.09]],
   ['stitch', 'if (look < @ || back <', 0.35, [0.2, 0.5]],
   ['stitch', 'e.n[2] * g.n[2] < @)', 0.3, [0, 0.55]],
-  ['stitch', 'if (r.long < @ * wide)', 4, [2.5, 6]],
+  ['stitch', 'if (r.long < @ * wide)', 2.5, [1.5, 4]],
   ['stitch', 'const near = @ * Math.max(', 0.02, [0.012, 0.03]],
   ['stitch', 'if (d < @) continue; // the back', 0.5, [0.3, 0.7]],
   ['stitch', 'if (on < @ * area[s])', 0.3, [0.15, 0.5]],

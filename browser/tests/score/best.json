@@ -31,7 +31,7 @@
  },
  "damage/ball shredded": {
   "unready": 0,
-  "off": 0.00001,
+  "off": 0.00002,
   "far": 0,
   "volume": 0.00001
  },
@@ -55,7 +55,7 @@
  },
  "damage/box moths": {
   "unready": 0,
-  "off": 0.00028,
+  "off": 0.00032,
   "far": 0,
   "volume": 0.00068
  },
@@ -85,21 +85,21 @@
  },
  "damage/brick bites": {
   "unready": 0,
-  "off": 0.049,
-  "far": 0.72278,
-  "volume": 0.37072
+  "off": 0.04982,
+  "far": 0.73276,
+  "volume": 0.36269
  },
  "damage/brick doubled": {
   "unready": 0,
-  "off": 0.00595,
+  "off": 0.00584,
   "far": 0,
-  "volume": 0.08173
+  "volume": 0.08123
  },
  "damage/brick moths": {
   "unready": 0,
-  "off": 0.00175,
-  "far": 0.01876,
-  "volume": 0.0006
+  "off": 0.0017,
+  "far": 0.01923,
+  "volume": 0.00052
  },
  "damage/brick noise": {
   "unready": 0,
@@ -109,27 +109,27 @@
  },
  "damage/brick oneside": {
   "unready": 0,
-  "off": 0.07645,
-  "far": 1.00867,
-  "volume": 0.87551
+  "off": 0.0805,
+  "far": 1.03103,
+  "volume": 0.94291
  },
  "damage/brick shredded": {
   "unready": 0,
   "off": 0.00021,
   "far": 0,
-  "volume": 0.00022
+  "volume": 0.0002
  },
  "damage/brick tears": {
   "unready": 0,
-  "off": 0.00203,
-  "far": 0.02921,
+  "off": 0.00198,
+  "far": 0.02855,
   "volume": 0.00171
  },
  "damage/egg bites": {
   "unready": 0,
-  "off": 0.0152,
-  "far": 0.28659,
-  "volume": 0.01924
+  "off": 0.01539,
+  "far": 0.28148,
+  "volume": 0.01744
  },
  "damage/egg doubled": {
   "unready": 0,
@@ -139,9 +139,9 @@
  },
  "damage/egg moths": {
   "unready": 0,
-  "off": 0.00276,
-  "far": 0.01477,
-  "volume": 0.0502
+  "off": 0.00327,
+  "far": 0.01668,
+  "volume": 0.0557
  },
  "damage/egg noise": {
   "unready": 0,
@@ -157,9 +157,9 @@
  },
  "damage/egg shredded": {
   "unready": 0,
-  "off": 0.00069,
+  "off": 0.0009,
   "far": 0,
-  "volume": 0.02223
+  "volume": 0.02212
  },
  "damage/egg tears": {
   "unready": 0,
@@ -169,9 +169,9 @@
  },
  "damage/horseshoe bites": {
   "unready": 0,
-  "off": 0.16439,
-  "far": 1.9704,
-  "volume": 1.62942
+  "off": 0.15648,
+  "far": 1.84607,
+  "volume": 1.78344
  },
  "damage/horseshoe doubled": {
   "unready": 0,
@@ -181,9 +181,9 @@
  },
  "damage/horseshoe moths": {
   "unready": 0,
-  "off": 0.00737,
-  "far": 0.11636,
-  "volume": 0.04889
+  "off": 0.00763,
+  "far": 0.12474,
+  "volume": 0.01434
  },
  "damage/horseshoe noise": {
   "unready": 0,
@@ -200,7 +200,7 @@
  "damage/horseshoe shredded": {
   "unready": 0,
   "off": 0.00214,
-  "far": 0.00929,
+  "far": 0.0092,
   "volume": 0.03936
  },
  "damage/horseshoe tears": {
@@ -223,9 +223,9 @@
  },
  "damage/mask moths": {
   "unready": 0,
-  "off": 0.00895,
+  "off": 0.00842,
   "far": 0.12961,
-  "volume": 0.22
+  "volume": 0.03176
  },
  "damage/mask noise": {
   "unready": 0,
@@ -235,21 +235,21 @@
  },
  "damage/mask oneside": {
   "unready": 0,
-  "off": 0.04651,
-  "far": 0.47817,
-  "volume": 2.48623
+  "off": 0.04681,
+  "far": 0.47921,
+  "volume": 2.49118
  },
  "damage/mask shredded": {
   "unready": 0,
-  "off": 0.00032,
+  "off": 0.00028,
   "far": 0,
-  "volume": 0.00573
+  "volume": 0.00483
  },
  "damage/mask tears": {
   "unready": 0,
-  "off": 0.01295,
-  "far": 0.1491,
-  "volume": 0.73359
+  "off": 0.01287,
+  "far": 0.15326,
+  "volume": 0.73088
  },
  "damage/pot bites": {
   "unready": 0,
@@ -265,33 +265,33 @@
  },
  "damage/pot moths": {
   "unready": 0,
-  "off": 0.00019,
-  "far": 0.00003,
-  "volume": 0.00043
+  "off": 0.0002,
+  "far": 0.00008,
+  "volume": 0.00046
  },
  "damage/pot noise": {
   "unready": 0,
-  "off": 0.06699,
-  "far": 0.19773,
-  "volume": 0.00263
+  "off": 0.06695,
+  "far": 0.19986,
+  "volume": 0.00265
  },
  "damage/pot oneside": {
   "unready": 0,
-  "off": 0.11465,
-  "far": 1.23609,
-  "volume": 0.06897
+  "off": 0.11399,
+  "far": 1.21427,
+  "volume": 0.06695
  },
  "damage/pot shredded": {
   "unready": 0,
   "off": 0.00003,
   "far": 0,
-  "volume": 0.00005
+  "volume": 0.00004
  },
  "damage/pot tears": {
   "unready": 0,
-  "off": 0.00141,
-  "far": 0.00317,
-  "volume": 0.00169
+  "off": 0.00148,
+  "far": 0.00298,
+  "volume": 0.00167
  },
  "damage/rat bites": {
   "unready": 0,
@@ -307,9 +307,9 @@
  },
  "damage/rat moths": {
   "unready": 0,
-  "off": 0.0014,
-  "far": 0.00238,
-  "volume": 0.00218
+  "off": 0.00137,
+  "far": 0.00062,
+  "volume": 0.00177
  },
  "damage/rat noise": {
   "unready": 0,
@@ -325,9 +325,9 @@
  },
  "damage/rat shredded": {
   "unready": 0,
-  "off": 0.00038,
+  "off": 0.00031,
   "far": 0,
-  "volume": 0.00005
+  "volume": 0.00006
  },
  "damage/rat tears": {
   "unready": 0,
@@ -391,9 +391,9 @@
  },
  "damage/skull moths": {
   "unready": 0,
-  "off": 0.00286,
-  "far": 0.0323,
-  "volume": 0.01028
+  "off": 0.00282,
+  "far": 0.03306,
+  "volume": 0.01266
  },
  "damage/skull noise": {
   "unready": 0,
@@ -411,7 +411,7 @@
   "unready": 0,
   "off": 0.00004,
   "far": 0,
-  "volume": 0.00003
+  "volume": 0.00006
  },
  "damage/skull tears": {
   "unready": 0,
@@ -421,15 +421,15 @@
  },
  "damage/steps bites": {
   "unready": 0,
-  "off": 0.00004,
+  "off": 0.00001,
   "far": 0,
   "volume": 0.00017
  },
  "damage/steps doubled": {
   "unready": 0,
-  "off": 0.00299,
+  "off": 0.00266,
   "far": 0,
-  "volume": 0.02301
+  "volume": 0.02239
  },
  "damage/steps moths": {
   "unready": 0,
@@ -463,9 +463,9 @@
  },
  "damage/vase bites": {
   "unready": 0,
-  "off": 0.07717,
-  "far": 1.60036,
-  "volume": 0.24075
+  "off": 0.07734,
+  "far": 1.60778,
+  "volume": 0.24112
  },
  "damage/vase doubled": {
   "unready": 0,
@@ -475,9 +475,9 @@
  },
  "damage/vase moths": {
   "unready": 0,
-  "off": 0.00134,
-  "far": 0.00226,
-  "volume": 0.0045
+  "off": 0.0009,
+  "far": 0.00211,
+  "volume": 0.00389
  },
  "damage/vase noise": {
   "unready": 0,
@@ -493,9 +493,9 @@
  },
  "damage/vase shredded": {
   "unready": 0,
-  "off": 0.01949,
+  "off": 0.01948,
   "far": 0.14147,
-  "volume": 0.16353
+  "volume": 0.16352
  },
  "damage/vase tears": {
   "unready": 0,

@@ -71,7 +71,7 @@ export function bridge(v, f, may = () => true) {
   let joined = 0;
   for (const r of runs.values()) {
     const wide = r.gap / r.long;
-    if (r.long < 4 * wide) continue;
+    if (r.long < 2.5 * wide) continue;
     const laid = [];
     r.list.sort((a, b) => a[0] - b[0]);
     for (const [gap, i, j] of r.list) {
